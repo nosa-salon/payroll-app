@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#4b1f7a">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <title>نظام المرتبات</title>
 <style>
 :root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#f7f3ec;--card:#fff;--tx:#241a33;--mut:#7a7088;--pr:#4b1f7a;--bd:#e6dfd3;--ok:#1a9a6b;--no:#c0392b}
@@ -38,6 +42,7 @@ dialog img{width:100%;border-radius:10px;border:1px solid var(--bd)}
 </head>
 <body>
 <h1 id="ttl"></h1>
+<div id="instBox" style="display:none;margin-bottom:10px"><button class="b p" id="inst" style="width:100%;padding:12px">📲 تثبيت التطبيق</button><p class="mut" id="instTip" style="display:none"></p></div>
 <div class="tabs"><button data-t="dash">الرئيسية</button><button data-t="emp">الموظفين</button><button data-t="att">الحضور</button><button data-t="exp">المصاريف</button><button data-t="rep">التقارير</button><button data-t="set">الإعدادات</button></div>
 <div id="app"></div>
 <dialog id="dlg"></dialog>
@@ -281,10 +286,29 @@ function vSet(){
   let h=`<div class="card"><b>الإعدادات</b>${W?`<span class="mut">اسم الشركة</span><input id="sc" value="${esc(co())}"><span class="mut">رقم واتساب لإرسال المصاريف</span><input id="sw" type="tel" value="${esc(S.set.waNum||'')}">
   <div class="btns"><button class="b p" onclick="setS({co:$('sc').value.trim()||'شركتي',waNum:$('sw').value.trim()})">حفظ</button></div>`:'<p class="mut">صلاحية متابعة فقط.</p>'}</div>`;
   h+=`<div class="card"><button class="b d" onclick="out()">تسجيل الخروج (${esc(me.email)})</button></div>`;
-  if(OWN)h+=`<div class="card"><b>المستخدمين</b><p class="mut">أي حد يسجل حساب جديد من صفحة الدخول بيظهر هنا «في الانتظار»، وانت تحدد صلاحيته: مسؤول (يضيف ويعدل) أو متابع (يشوف بس). «في الانتظار» = ممنوع.</p>${S.staff.map(x=>`<div class="li"><span>${esc(x.email)}</span><span>${x.user_id===me.id?'<b>مالك</b>':`<select onchange="setRole('${x.user_id}',this.value)">${[['pending','في الانتظار'],['viewer','متابع'],['admin','مسؤول']].map(([k,n])=>`<option value="${k}" ${x.role===k?'selected':''}>${n}</option>`).join('')}</select>`}</span></div>`).join('')}</div>`;
+  if(OWN)h+=`<div class="card"><b>المستخدمين</b><p class="mut">أي حد يسجل حساب جديد من صفحة الدخول بيظهر هنا «في الانتظار»، وانت تحدد صلاحيته: مسؤول (يضيف ويعدل) أو متابع (يشوف بس). «في الانتظار» = ممنوع.</p>${S.staff.map(x=>`<div class="li"><span>${esc(x.email)}</span><span>${x.user_id===me.uid?'<b>مالك</b>':`<select onchange="setRole('${x.user_id}',this.value)">${[['pending','في الانتظار'],['viewer','متابع'],['admin','مسؤول']].map(([k,n])=>`<option value="${k}" ${x.role===k?'selected':''}>${n}</option>`).join('')}</select>`}</span></div>`).join('')}</div>`;
   return h;
 }
 function setRole(id,role){fs.collection('staff').doc(id).update({role}).catch(e=>alert(e.message))}
+
+/* تثبيت التطبيق */
+let dp=null;
+const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+if(!standalone){
+  const box=$('instBox'),btn=$('inst'),tip=$('instTip');
+  addEventListener('beforeinstallprompt',e=>{e.preventDefault();dp=e;box.style.display='block'});
+  addEventListener('appinstalled',()=>{box.style.display='none';dp=null});
+  if(/iphone|ipad|ipod/i.test(navigator.userAgent)){
+    box.style.display='block';
+    btn.onclick=()=>{tip.style.display='block';tip.textContent='في آيفون: اضغط زر المشاركة في سفاري ثم «إضافة إلى الشاشة الرئيسية».'};
+  }else{
+    btn.onclick=async()=>{
+      if(dp){dp.prompt();await dp.userChoice;dp=null;box.style.display='none'}
+      else{tip.style.display='block';tip.textContent='افتح قائمة المتصفح ⋮ ثم «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».'}
+    };
+  }
+}
+if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 init();
 </script>
 </body>
