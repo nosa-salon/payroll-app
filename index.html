@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>نظام المرتبات</title>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#f7f3ec;--card:#fff;--tx:#241a33;--mut:#7a7088;--pr:#4b1f7a;--bd:#e6dfd3;--ok:#1a9a6b;--no:#c0392b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#17121f;--card:#221b2e;--tx:#f1ecf7;--mut:#a79bb8;--pr:#9b6bd6;--bd:#352c45;--ok:#3fc794;--no:#ef7b6e}}
+:root[data-theme="dark"]{--bg:#17121f;--card:#221b2e;--tx:#f1ecf7;--mut:#a79bb8;--pr:#9b6bd6;--bd:#352c45;--ok:#3fc794;--no:#ef7b6e}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:Tahoma,"Segoe UI",Arial,sans-serif;max-width:720px;margin-inline:auto;padding:12px 12px 80px}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--bg);z-index:10}
+h1{font-size:20px;margin:6px 0 10px;color:var(--pr)}
+.tabs{display:flex;gap:6px;margin-bottom:12px}
+.tabs button{flex:1;padding:10px;border:1px solid var(--bd);background:var(--card);color:var(--tx);border-radius:10px;font:inherit;cursor:pointer}
+.tabs button.on{background:var(--pr);color:#fff;border-color:var(--pr)}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px;margin-bottom:10px}
+input,select,textarea{width:100%;padding:10px;margin:4px 0;border:1px solid var(--bd);border-radius:10px;background:var(--bg);color:var(--tx);font:inherit}
+.row{display:flex;gap:8px}.row>*{flex:1}
+button.b{padding:9px 12px;border-radius:10px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit;cursor:pointer}
+button.p{background:var(--pr);color:#fff;border-color:var(--pr)}
+button.d{color:var(--no)}
+.btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.mut{color:var(--mut);font-size:13px}
+.big{font-size:22px;font-weight:700}
+.li{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px dashed var(--bd);gap:8px}
+.pos{color:var(--ok)}.neg{color:var(--no)}
+dialog{width:min(520px,94vw);border:1px solid var(--bd);border-radius:16px;background:var(--card);color:var(--tx);padding:14px;max-height:90vh}
+dialog::backdrop{background:#0008}
+dialog img{width:100%;border-radius:10px;border:1px solid var(--bd)}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px 4px;border-bottom:1px solid var(--bd);text-align:center;white-space:nowrap}.tabs button{padding:8px 2px;font-size:13px}.st{padding:6px 10px}.st.on{background:var(--pr);color:#fff}
+</style>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+</head>
+<body>
+<h1 id="ttl"></h1>
+<div class="tabs"><button data-t="dash">الرئيسية</button><button data-t="emp">الموظفين</button><button data-t="att">الحضور</button><button data-t="exp">المصاريف</button><button data-t="rep">التقارير</button><button data-t="set">الإعدادات</button></div>
+<div id="app"></div>
+<dialog id="dlg"></dialog>
+<script>
+let db=null,user=null,me=null,W=false,OWN=false,ready=0,tab='dash',dashDay=today(),edit=null,expDay=today(),attDay=today(),RF=addDays(today(),-29),RT=today();
+let S={emps:[],tx:[],att:[],exp:[],staff:[],set:{}};
+const $=id=>document.getElementById(id);
+function today(){return new Date().toISOString().slice(0,10)}
+function addDays(d,n){const x=new Date(d);x.setDate(x.getDate()+n);return x.toISOString().slice(0,10)}
+const fmt=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:2});
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+const co=()=>S.set.co||'شركتي';
+const cats=()=>S.set.cats||['أكل','شرب','مياه','كهرباء','زبالة','مواصلات'];
+const PER={weekly:['أسبوعي',7],biweekly:['كل 15 يوم',15],monthly:['شهري',30]};
+const TX={advance:['سلفة',-1],overtime:['أوفر تايم',1],penalty:['جزاء / خصم',-1],bonus:['مكافأة',1]};
+const FBC={apiKey:"AIzaSyB-wJvZ0ykjdrtLbG07_giKs95XR0kylvw",authDomain:"payroll-app-db0c9.firebaseapp.com",projectId:"payroll-app-db0c9",storageBucket:"payroll-app-db0c9.firebasestorage.app",messagingSenderId:"1052381210542",appId:"1:1052381210542:web:9944f33d111fad54a04a3f"};
+let auth,fs,myRole=null,unsubs=[];
+const put=(n,o)=>fs.collection(n).doc(o.id).set(o).catch(e=>alert('تعذر الحفظ: '+e.message));
+const del=(n,id)=>fs.collection(n).doc(id).delete().catch(e=>alert('تعذر الحذف: '+e.message));
+const setS=o=>put('meta',{...S.set,...o,id:'settings'});
+const role=()=>myRole==='pending'?null:myRole;
+function init(){
+  if(!window.firebase){$('app').textContent='تعذر تحميل مكتبة Firebase، تأكد من الإنترنت.';return}
+  firebase.initializeApp(FBC);auth=firebase.auth();fs=firebase.firestore();
+  auth.onAuthStateChanged(start);
+}
+async function start(u){
+  unsubs.forEach(f=>f());unsubs=[];ready=0;
+  if(!u){me=null;return loginView('in')}
+  me=u;let snap=null;
+  try{snap=await fs.collection('staff').doc(u.uid).get()}catch(e){}
+  if(!snap||!snap.exists){
+    try{await fs.collection('bootstrap').doc('owner').set({uid:u.uid});await fs.collection('staff').doc(u.uid).set({email:u.email,role:'owner'})}
+    catch(e){try{await fs.collection('staff').doc(u.uid).set({email:u.email,role:'pending'})}catch(e2){$('app').textContent='خطأ: '+e2.message;return}}
+    snap=await fs.collection('staff').doc(u.uid).get();
+  }
+  myRole=snap.data().role;OWN=myRole==='owner';W=OWN||myRole==='admin';
+  if(myRole==='pending'){document.querySelector('.tabs').style.display='none';$('app').innerHTML='<div class="card"><b>حسابك في انتظار الموافقة</b><p class="mut">اطلب من المالك يفعّل حسابك، وبعدها حدّث الصفحة.</p><button class="b" onclick="out()">خروج</button></div>';return}
+  const got=new Set(),err=e=>{$('app').textContent='خطأ: '+e.message};
+  ['emps','tx','att','exp','meta'].forEach(n=>unsubs.push(fs.collection(n).onSnapshot(q=>{
+    if(n==='meta'){S.set={};q.docs.forEach(d=>{if(d.id==='settings')S.set=d.data()})}else S[n]=q.docs.map(d=>({...d.data(),id:d.id}));
+    got.add(n);if(got.size===5){ready=1;render()}
+  },err)));
+  if(OWN)unsubs.push(fs.collection('staff').onSnapshot(q=>{S.staff=q.docs.map(d=>({user_id:d.id,...d.data()}));if(ready)render()},err));
+}
+function loginView(mode){
+  document.querySelector('.tabs').style.display='none';const up=mode==='up';
+  $('app').innerHTML=`<div class="card"><b>${up?'إنشاء حساب':'تسجيل الدخول'}</b><input id="le" type="email" placeholder="الإيميل" autocomplete="username"><input id="lp" type="password" placeholder="كلمة السر (6 حروف على الأقل)" autocomplete="${up?'new-password':'current-password'}"><p class="mut" id="lm"></p><div class="btns"><button class="b p" onclick="doAuth('${up?'up':'in'}')">${up?'إنشاء الحساب':'دخول'}</button><button class="b" onclick="loginView('${up?'in':'up'}')">${up?'عندي حساب':'حساب جديد'}</button></div></div>`;
+}
+async function doAuth(m){
+  const email=$('le').value.trim(),pw=$('lp').value;
+  try{m==='up'?await auth.createUserWithEmailAndPassword(email,pw):await auth.signInWithEmailAndPassword(email,pw)}catch(e){$('lm').textContent=e.message}
+}
+const out=()=>auth.signOut();
+document.querySelector('.tabs').onclick=e=>{if(e.target.dataset.t){tab=e.target.dataset.t;render()}};
+function render(){
+  if(!me)return;
+  $('ttl').textContent='💼 '+co();
+  if(!ready)return;document.querySelector('.tabs').style.display='flex';
+  if(!role()){$('app').innerHTML='<div class="card"><b>مفيش صلاحية</b><p class="mut">اطلب من المالك يضيفك كمسؤول أو متابع.</p></div>';return}
+  document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===tab));
+  $('app').innerHTML=({dash:vDash,emp:vEmp,att:vAtt,exp:vExp,rep:vRep,set:vSet})[tab]();
+}
+function openDlg(h){$('dlg').innerHTML=h;if(!$('dlg').open)$('dlg').showModal()}
+const closeD=()=>$('dlg').close();
+
+/* الموظفين */
+function dashData(){
+  const day=dashDay,a0=S.att.filter(a=>a.date===day),ab=a=>a.st==='a'||a.st==='d';
+  return {a0,P:a0.filter(a=>a.st==='p'),A:a0.filter(ab),L:a0.filter(a=>a.st==='l'),N:S.emps.filter(m=>!a0.some(a=>a.emp===m.id)),ab,exd:d=>S.exp.filter(e=>e.date===d).reduce((s,e)=>s+e.amt,0)};
+}
+function vDash(){
+  const day=dashDay,D=dashData(),nm=a=>{const m=S.emps.find(e=>e.id===a.emp);return m?esc(m.name)+(a.st==='d'?' (خصم '+fmt(a.amt)+')':''):''};
+  const bc={};S.exp.filter(e=>e.date===day).forEach(e=>bc[e.cat]=(bc[e.cat]||0)+e.amt);
+  const box=(t,l,c)=>`<div class="card"><div class="li" style="border:0"><b>${t}</b><span class="big ${c}">${l.length}</span></div><div class="mut">${l.join('، ')||'—'}</div></div>`;
+  const days=[0,1,2,3,4,5,6].map(i=>addDays(day,-i));
+  return `<div class="card"><input type="date" value="${day}" onchange="dashDay=this.value;render()">
+  <div class="row" style="text-align:center;margin-top:8px"><div><span class="mut">إجمالي الموظفين</span><div class="big">${S.emps.length}</div></div><div><span class="mut">مصاريف اليوم</span><div class="big">${fmt(D.exd(day))} ج</div></div></div>
+  <div class="btns"><button class="b p" onclick="dashImg()">صورة ملخص اليوم للواتساب</button></div></div>`
+  +box('حاضر',D.P.map(nm),'pos')+box('غائب',D.A.map(nm),'neg')+box('إجازة',D.L.map(nm),'')+box('لم يتم تسجيله',D.N.map(m=>esc(m.name)),'')
+  +`<div class="card"><b>مصاريف اليوم حسب البند</b>${Object.entries(bc).map(([k,v])=>`<div class="li"><span>${esc(k)}</span><b>${fmt(v)}</b></div>`).join('')||'<p class="mut">لا يوجد.</p>'}</div>
+  <div class="card scroll"><b>آخر 7 أيام</b><table><tr><th>اليوم</th><th>حاضر</th><th>غائب</th><th>المصاريف</th></tr>${days.map(d=>{const x=S.att.filter(a=>a.date===d);return `<tr><td>${d}</td><td>${x.filter(a=>a.st==='p').length}</td><td>${x.filter(a=>a.st==='a'||a.st==='d').length}</td><td><b>${fmt(D.exd(d))}</b></td></tr>`}).join('')}</table></div>`;
+}
+function dashImg(){
+  const D=dashData(),nm=a=>(S.emps.find(e=>e.id===a.emp)||{}).name||'',te=D.exd(dashDay);
+  const rows=[['إجمالي الموظفين',S.emps.length+'',''],['حاضر',D.P.length+'','#1a9a6b'],['غائب',D.A.length+'','#c0392b'],['إجازة',D.L.length+''],['لم يتم تسجيله',D.N.length+'']];
+  D.P.length&&rows.push(['الحاضرين',D.P.map(nm).join('، ').slice(0,38),'']);D.A.length&&rows.push(['الغائبين',D.A.map(nm).join('، ').slice(0,38),'#c0392b']);
+  showImg(card('ملخص اليوم','الحضور والمصاريف',dashDay,rows,'مصاريف اليوم',fmt(te)+' ج'),S.set.waNum||'',`ملخص ${dashDay}: حاضر ${D.P.length}، غائب ${D.A.length}، مصاريف ${fmt(te)} جنيه`);
+}
+function vEmp(){
+  const e=edit?S.emps.find(x=>x.id===edit):null,nc='EMP-'+String(S.emps.length+1).padStart(3,'0');
+  let h=W?`<div class="card"><b>${e?'تعديل موظف':'إضافة موظف'}</b>
+  <input id="fn" placeholder="اسم الموظف" value="${esc(e?.name)}">
+  <div class="row"><input id="fc" placeholder="الكود" value="${esc(e?.code||nc)}"><input id="fp" type="tel" placeholder="رقم الواتساب" value="${esc(e?.phone)}"></div>
+  <div class="row"><input id="fs" type="number" placeholder="المرتب" value="${e?.salary||''}"><select id="fd">${Object.entries(PER).map(([k,v])=>`<option value="${k}" ${e?.per===k?'selected':''}>${v[0]}</option>`).join('')}</select></div>
+  <div class="btns"><button class="b p" onclick="saveEmp()">${e?'حفظ التعديل':'إضافة'}</button>${e?'<button class="b" onclick="edit=null;render()">إلغاء</button>':''}</div></div>`:'';
+  if(!S.emps.length)h+='<p class="mut">لسه مفيش موظفين.</p>';
+  S.emps.forEach(m=>{h+=`<div class="card"><div class="li" style="border:0"><div><b>${esc(m.name)}</b> <span class="mut">${esc(m.code)}</span><div class="mut">${PER[m.per][0]} · ${esc(m.phone||'بدون رقم')}</div></div><div class="big">${fmt(m.salary)}</div></div>
+  <div class="btns">${W?Object.entries(TX).map(([k,v])=>`<button class="b" onclick="txDlg('${m.id}','${k}')">${v[0]}</button>`).join(''):''}
+  <button class="b p" onclick="slipDlg('${m.id}')">كشف القبض</button>
+  ${W?`<button class="b" onclick="edit='${m.id}';render();scrollTo(0,0)">تعديل</button><button class="b d" onclick="delEmp('${m.id}')">حذف</button>`:''}</div></div>`});
+  return h;
+}
+function saveEmp(){
+  const name=$('fn').value.trim();if(!name)return alert('اكتب اسم الموظف');
+  const old=edit?S.emps.find(x=>x.id===edit):{};
+  put('emps',{...old,id:old.id||uid(),name,code:$('fc').value.trim(),phone:$('fp').value.trim(),salary:+$('fs').value||0,per:$('fd').value});edit=null;
+}
+function delEmp(id){openDlg(`<p>حذف الموظف؟ (حركاته القديمة هتفضل محفوظة)</p><div class="btns"><button class="b d" onclick="del('emps','${id}');closeD()">نعم احذف</button><button class="b" onclick="closeD()">إلغاء</button></div>`)}
+function txDlg(id,type){
+  const m=S.emps.find(x=>x.id===id);
+  openDlg(`<b>${TX[type][0]} — ${esc(m.name)}</b><input id="ta" type="number" placeholder="المبلغ"><input id="td" type="date" value="${today()}"><input id="tn" placeholder="ملاحظة (اختياري)">
+  <div class="btns"><button class="b p" onclick="addTx('${id}','${type}')">حفظ</button><button class="b" onclick="closeD()">إلغاء</button></div>`);
+}
+function addTx(emp,type){const amt=+$('ta').value;if(!amt)return alert('اكتب المبلغ');put('tx',{id:uid(),emp,type,amt,date:$('td').value||today(),note:$('tn').value.trim()});closeD()}
+
+/* حضور وغياب */
+function vAtt(){
+  const get=id=>(S.att.find(a=>a.id===id+'_'+attDay)||{}).st;
+  return `<div class="card"><input type="date" value="${attDay}" onchange="attDay=this.value;render()">
+  <p class="mut">«غياب بخصم» بتحدد مبلغ الخصم وبيتخصم من الكشف. الغياب العادي والإجازة من غير خصم.</p>
+  ${S.emps.map(m=>{const s=get(m.id);return `<div class="li"><b>${esc(m.name)}</b><span>${[['p','حاضر'],['a','غائب'],['d','غياب بخصم'],['l','إجازة']].map(([k,n])=>`<button class="b st ${s===k?'on':''}" ${W?'':'disabled'} onclick="setAtt('${m.id}','${k}')">${n}${k==='d'&&s==='d'?' ('+fmt((S.att.find(a=>a.id===m.id+'_'+attDay)||{}).amt)+')':''}</button>`).join(' ')}</span></div>`}).join('')||'<p class="mut">أضف موظفين الأول.</p>'}
+  ${W&&S.emps.length?'<div class="btns"><button class="b" onclick="allP()">الكل حاضر</button></div>':''}</div>`;
+}
+function setAtt(emp,st){const id=emp+'_'+attDay,c=S.att.find(a=>a.id===id);if(c&&c.st===st)return del('att',id);if(st==='d')return openDlg(`<b>غياب بخصم</b><input id="da" type="number" placeholder="مبلغ الخصم" value="${c?.amt||''}"><div class="btns"><button class="b p" onclick="dAbs('${emp}','${attDay}')">حفظ</button><button class="b" onclick="closeD()">إلغاء</button></div>`);put('att',{id,emp,date:attDay,st})}
+function dAbs(emp,date){const amt=+$('da').value;if(!amt)return alert('اكتب مبلغ الخصم');put('att',{id:emp+'_'+date,emp,date,st:'d',amt});closeD()}
+function allP(){S.emps.forEach(m=>{if(!S.att.find(a=>a.id===m.id+'_'+attDay))put('att',{id:m.id+'_'+attDay,emp:m.id,date:attDay,st:'p'})})}
+
+/* حساب الكشف */
+function figures(m,from,to){
+  const list=S.tx.filter(t=>t.emp===m.id&&t.date>=from&&t.date<=to).sort((a,b)=>a.date<b.date?-1:1);
+  const sum=k=>list.filter(t=>t.type===k).reduce((s,t)=>s+t.amt,0);
+  const at=S.att.filter(a=>a.emp===m.id&&a.date>=from&&a.date<=to),cnt=k=>at.filter(a=>a.st===k).length;
+  const dAmt=at.filter(a=>a.st==='d').reduce((s,a)=>s+(+a.amt||0),0);
+  const net=m.salary+sum('overtime')+sum('bonus')-sum('advance')-sum('penalty')-dAmt;
+  return {list,sum,pres:cnt('p'),abs:cnt('a'),leave:cnt('l'),dn:cnt('d'),dAmt,net};
+}
+let SL={};
+function slipDlg(id,from,to){
+  const m=S.emps.find(x=>x.id===id);to=to||today();from=from||addDays(to,-(PER[m.per][1]-1));
+  const f=figures(m,from,to);SL={m,from,to,f};
+  openDlg(`<b>كشف قبض — ${esc(m.name)}</b>
+  <div class="row"><input type="date" value="${from}" onchange="slipDlg('${id}',this.value,'${to}')"><input type="date" value="${to}" onchange="slipDlg('${id}','${from}',this.value)"></div>
+  <div class="li"><span>المرتب الأساسي</span><b>${fmt(m.salary)}</b></div>
+  <div class="li"><span>أيام الحضور</span><b>${f.pres}</b></div><div class="li"><span>أيام الغياب</span><b>${f.abs}</b></div>${f.leave?`<div class="li"><span>إجازات</span><b>${f.leave}</b></div>`:''}<div class="li"><span>غياب بخصم (${f.dn} يوم)</span><b class="neg">−${fmt(f.dAmt)}</b></div>
+  ${f.list.map(t=>`<div class="li"><span>${TX[t.type][0]} <span class="mut">${t.date} ${esc(t.note)}</span></span><span><b class="${TX[t.type][1]>0?'pos':'neg'}">${TX[t.type][1]>0?'+':'−'}${fmt(t.amt)}</b>${W?` <button class="b d" style="padding:2px 8px" onclick="del('tx','${t.id}');setTimeout(()=>slipDlg('${id}','${from}','${to}'),400)">✕</button>`:''}</span></div>`).join('')}
+  <div class="li"><span class="big">الصافي</span><span class="big">${fmt(f.net)} جنيه</span></div>
+  <div class="btns"><button class="b p" onclick="slipImg()">إنشاء صورة الكشف</button><button class="b" onclick="closeD()">إغلاق</button></div>`);
+}
+function slipImg(){
+  const {m,from,to,f}=SL,rows=[['المرتب الأساسي',fmt(m.salary)+' ج','']];
+  rows.push(['أيام الحضور',f.pres+' يوم',''],['أيام الغياب',f.abs+' يوم','']);if(f.leave)rows.push(['إجازات',f.leave+' يوم','']);rows.push(['غياب بخصم ('+f.dn+' يوم)','−'+fmt(f.dAmt)+' ج',f.dAmt?'#c0392b':'']);
+  [['overtime','أوفر تايم','+'],['bonus','مكافآت','+'],['advance','سلف','−'],['penalty','جزاءات وخصومات','−']].forEach(([k,n,s])=>{const v=f.sum(k);rows.push([n,s+fmt(v)+' ج',s==='+'?'#1a9a6b':'#c0392b'])});
+  showImg(card('كشف القبض',m.name+' ('+m.code+')','من '+from+' إلى '+to,rows,'الصافي المستحق',fmt(f.net)+' ج'),m.phone,`كشف قبض ${m.name}: الصافي ${fmt(f.net)} جنيه`);
+}
+function card(title,who,sub,rows,totL,totV){
+  const W2=640,H=330+rows.length*52+90,c=document.createElement('canvas');c.width=W2*2;c.height=H*2;
+  const x=c.getContext('2d');x.scale(2,2);x.direction='rtl';
+  x.fillStyle='#faf6ee';x.fillRect(0,0,W2,H);x.fillStyle='#4b1f7a';x.fillRect(0,0,W2,110);
+  x.fillStyle='#fff';x.textAlign='center';x.font='bold 30px Tahoma,Arial';x.fillText(co(),W2/2,52);x.font='20px Tahoma,Arial';x.fillText(title,W2/2,86);
+  x.fillStyle='#241a33';x.font='bold 26px Tahoma,Arial';x.fillText(who,W2/2,160);x.fillStyle='#7a7088';x.font='18px Tahoma,Arial';x.fillText(sub,W2/2,192);
+  let y=230;
+  rows.forEach(r=>{x.fillStyle='#fff';x.strokeStyle='#e6dfd3';x.beginPath();x.roundRect(30,y,W2-60,44,10);x.fill();x.stroke();
+    x.fillStyle='#241a33';x.font='20px Tahoma,Arial';x.textAlign='right';x.fillText(r[0],W2-48,y+29);
+    x.fillStyle=r[2]||'#241a33';x.font='bold 20px Tahoma,Arial';x.textAlign='left';x.fillText(r[1],48,y+29);y+=52});
+  y+=14;x.fillStyle='#4b1f7a';x.beginPath();x.roundRect(30,y,W2-60,64,14);x.fill();
+  x.fillStyle='#fff';x.font='bold 22px Tahoma,Arial';x.textAlign='right';x.fillText(totL,W2-50,y+40);x.textAlign='left';x.font='bold 28px Tahoma,Arial';x.fillText(totV,50,y+42);
+  x.fillStyle='#7a7088';x.font='15px Tahoma,Arial';x.textAlign='center';x.fillText('صدر بتاريخ '+today(),W2/2,H-14);return c;
+}
+let CUR=null;
+function showImg(c,phone,text){
+  CUR={c,phone,text};
+  openDlg(`<img src="${c.toDataURL('image/png')}" alt=""><p class="mut">دوس «مشاركة» واختار واتساب، أو احفظ الصورة وافتح واتساب العميل.</p>
+  <div class="btns"><button class="b p" onclick="shareImg()">مشاركة الصورة</button><button class="b" onclick="saveImg()">حفظ الصورة</button>${phone?`<button class="b" onclick="openWa()">فتح واتساب ${esc(phone)}</button>`:''}<button class="b" onclick="closeD()">إغلاق</button></div>`);
+}
+const blob=()=>new Promise(r=>CUR.c.toBlob(r,'image/png'));
+async function shareImg(){
+  const b=await blob(),f=new File([b],'slip.png',{type:'image/png'});
+  try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],text:CUR.text});return}}catch(e){if(e.name==='AbortError')return}
+  saveImg();
+}
+async function saveImg(){
+  const b=await blob();
+  const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='slip-'+today()+'.png';a.click();
+}
+function openWa(){let p=(CUR.phone||'').replace(/\D/g,'');if(p.startsWith('0'))p='20'+p.slice(1);saveImg();window.open('https://wa.me/'+p+'?text='+encodeURIComponent(CUR.text),'_blank')}
+
+/* المصاريف */
+function vExp(){
+  const list=S.exp.filter(e=>e.date===expDay),tot=list.reduce((s,e)=>s+e.amt,0),days=[...new Set(S.exp.map(e=>e.date))].sort().reverse().slice(0,10);
+  return (W?`<div class="card"><b>إضافة مصروف</b>
+  <div class="row"><input id="ec" list="cl" placeholder="اختار بند أو اكتب بند تاني"><input id="ea" type="number" placeholder="المبلغ"></div>
+  <datalist id="cl">${cats().map(c=>`<option value="${esc(c)}">`).join('')}</datalist>
+  <div class="row"><input id="ew" placeholder="ملاحظة (اختياري)"><input id="ed" type="date" value="${expDay}"></div>
+  <div class="btns"><button class="b p" onclick="addExp()">إضافة</button></div></div>`:'')+
+  `<div class="card"><div class="row"><div><span class="mut">اليوم المعروض</span><input type="date" value="${expDay}" onchange="expDay=this.value;render()"></div><div style="text-align:center"><span class="mut">إجمالي اليوم</span><div class="big">${fmt(tot)} ج</div></div></div>
+  ${list.map(e=>`<div class="li"><span>${esc(e.cat)} <span class="mut">${esc(e.note)}</span></span><span><b>${fmt(e.amt)}</b>${W?` <button class="b d" style="padding:2px 8px" onclick="del('exp','${e.id}')">✕</button>`:''}</span></div>`).join('')||'<p class="mut">مفيش مصاريف في اليوم ده.</p>'}
+  ${list.length?'<div class="btns"><button class="b p" onclick="expImg()">صورة مصاريف اليوم</button></div>':''}</div>
+  ${days.length?`<div class="card"><b>الأيام السابقة</b>${days.map(d=>`<div class="li"><a href="#" onclick="expDay='${d}';render();return false" style="color:var(--pr)">${d}</a><b>${fmt(S.exp.filter(e=>e.date===d).reduce((s,e)=>s+e.amt,0))} ج</b></div>`).join('')}</div>`:''}`;
+}
+function addExp(){
+  const amt=+$('ea').value,cat=$('ec').value.trim();if(!amt||!cat)return alert('اكتب البند والمبلغ');
+  expDay=$('ed').value||today();
+  if(!cats().includes(cat))setS({cats:[...cats(),cat]});
+  put('exp',{id:uid(),cat,amt,note:$('ew').value.trim(),date:expDay});
+}
+function expImg(){
+  const list=S.exp.filter(e=>e.date===expDay),tot=list.reduce((s,e)=>s+e.amt,0);
+  showImg(card('مصاريف اليوم','كشف المصاريف',expDay,list.map(e=>[e.cat+(e.note?' – '+e.note:''),fmt(e.amt)+' ج','']),'إجمالي المصاريف',fmt(tot)+' ج'),S.set.waNum||'',`مصاريف ${expDay}: ${fmt(tot)} جنيه`);
+}
+
+/* التقارير */
+function repData(){
+  const rows=S.emps.map(m=>({m,...figures(m,RF,RT)})),ex=S.exp.filter(e=>e.date>=RF&&e.date<=RT),bc={};
+  ex.forEach(e=>bc[e.cat]=(bc[e.cat]||0)+e.amt);
+  return {rows,bc,te:ex.reduce((s,e)=>s+e.amt,0),tn:rows.reduce((s,r)=>s+r.net,0)};
+}
+function vRep(){
+  const d=repData();
+  return `<div class="card"><div class="row"><input type="date" value="${RF}" onchange="RF=this.value;render()"><input type="date" value="${RT}" onchange="RT=this.value;render()"></div>
+  <div class="row" style="text-align:center;margin-top:8px"><div><span class="mut">صافي المرتبات</span><div class="big">${fmt(d.tn)}</div></div><div><span class="mut">المصاريف</span><div class="big">${fmt(d.te)}</div></div></div></div>
+  <div class="card scroll"><b>الموظفين</b><table><tr><th>الاسم</th><th>غياب</th><th>غياب بخصم</th><th>أوفر</th><th>سلف</th><th>جزاء</th><th>الصافي</th></tr>
+  ${d.rows.map(r=>`<tr><td>${esc(r.m.name)}</td><td>${r.abs}</td><td>${fmt(r.dAmt)}</td><td>${fmt(r.sum('overtime')+r.sum('bonus'))}</td><td>${fmt(r.sum('advance'))}</td><td>${fmt(r.sum('penalty'))}</td><td><b>${fmt(r.net)}</b></td></tr>`).join('')}</table></div>
+  <div class="card"><b>المصاريف حسب البند</b>${Object.entries(d.bc).map(([k,v])=>`<div class="li"><span>${esc(k)}</span><b>${fmt(v)}</b></div>`).join('')||'<p class="mut">لا يوجد.</p>'}</div>
+  <div class="btns"><button class="b p" onclick="repImg()">صورة التقرير للواتساب</button><button class="b" onclick="csv()">تنزيل CSV</button></div>`;
+}
+async function csv(){
+  const d=repData(),q=v=>'"'+String(v).replace(/"/g,'""')+'"';
+  let t='\ufeffالاسم,الكود,أيام الغياب,أوفر تايم ومكافآت,سلف,جزاءات,الصافي\n'+d.rows.map(r=>[r.m.name,r.m.code,r.abs,r.sum('overtime')+r.sum('bonus'),r.sum('advance'),r.sum('penalty'),r.net].map(q).join(',')).join('\n')+'\n\nالبند,المبلغ\n'+Object.entries(d.bc).map(([k,v])=>[k,v].map(q).join(',')).join('\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/csv'}));a.download=`report-${RF}_${RT}.csv`;a.click();
+}
+
+function repImg(){
+  const d=repData(),rows=d.rows.map(r=>[r.m.name+' — حضور '+r.pres+' / غياب '+(r.abs+r.dn),fmt(r.net)+' ج','']);
+  Object.entries(d.bc).forEach(([k,v])=>rows.push(['مصاريف – '+k,fmt(v)+' ج','#c0392b']));
+  showImg(card('التقرير','المرتبات والمصاريف','من '+RF+' إلى '+RT,rows,'صافي المرتبات + المصاريف',fmt(d.tn+d.te)+' ج'),S.set.waNum||'',`تقرير ${RF} إلى ${RT}: مرتبات ${fmt(d.tn)} ومصاريف ${fmt(d.te)} جنيه`);
+}
+/* الإعدادات والمستخدمين */
+function vSet(){
+  let h=`<div class="card"><b>الإعدادات</b>${W?`<span class="mut">اسم الشركة</span><input id="sc" value="${esc(co())}"><span class="mut">رقم واتساب لإرسال المصاريف</span><input id="sw" type="tel" value="${esc(S.set.waNum||'')}">
+  <div class="btns"><button class="b p" onclick="setS({co:$('sc').value.trim()||'شركتي',waNum:$('sw').value.trim()})">حفظ</button></div>`:'<p class="mut">صلاحية متابعة فقط.</p>'}</div>`;
+  h+=`<div class="card"><button class="b d" onclick="out()">تسجيل الخروج (${esc(me.email)})</button></div>`;
+  if(OWN)h+=`<div class="card"><b>المستخدمين</b><p class="mut">أي حد يسجل حساب جديد من صفحة الدخول بيظهر هنا «في الانتظار»، وانت تحدد صلاحيته: مسؤول (يضيف ويعدل) أو متابع (يشوف بس). «في الانتظار» = ممنوع.</p>${S.staff.map(x=>`<div class="li"><span>${esc(x.email)}</span><span>${x.user_id===me.id?'<b>مالك</b>':`<select onchange="setRole('${x.user_id}',this.value)">${[['pending','في الانتظار'],['viewer','متابع'],['admin','مسؤول']].map(([k,n])=>`<option value="${k}" ${x.role===k?'selected':''}>${n}</option>`).join('')}</select>`}</span></div>`).join('')}</div>`;
+  return h;
+}
+function setRole(id,role){fs.collection('staff').doc(id).update({role}).catch(e=>alert(e.message))}
+init();
+</script>
+</body>
+</html>
