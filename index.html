@@ -35,17 +35,20 @@ dialog{width:min(520px,94vw);border:1px solid var(--bd);border-radius:16px;backg
 dialog::backdrop{background:#0008}
 dialog img{width:100%;border-radius:10px;border:1px solid var(--bd)}
 .scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px 4px;border-bottom:1px solid var(--bd);text-align:center;white-space:nowrap}.tabs button{padding:8px 2px;font-size:13px}.st{padding:6px 10px}.st.on{background:var(--pr);color:#fff}
+.hd{display:flex;justify-content:space-between;align-items:center;gap:8px}.hd h1{margin:6px 0 10px}#helpBtn{padding:7px 12px;white-space:nowrap}
+#tour{text-align:center}#tour .em{font-size:56px;line-height:1.2}#tour .tt{font-size:19px;font-weight:700;color:var(--pr)}#tour p{line-height:1.9;margin:10px 0 14px;font-size:15px}.bar{height:5px;border-radius:5px;background:var(--bd);overflow:hidden;margin:6px 0 4px}.bar i{display:block;height:100%;background:var(--pr);transition:width .25s}#tour .btns button{flex:1}
 </style>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 </head>
 <body>
-<h1 id="ttl"></h1>
+<div class="hd"><h1 id="ttl"></h1><button class="b" id="helpBtn" onclick="openTour(0)">❓ شرح</button></div>
 <div id="instBox" style="display:none;margin-bottom:10px"><button class="b p" id="inst" style="width:100%;padding:12px">📲 تثبيت التطبيق</button><p class="mut" id="instTip" style="display:none"></p></div>
 <div class="tabs"><button data-t="dash">الرئيسية</button><button data-t="emp">الموظفين</button><button data-t="att">الحضور</button><button data-t="exp">المصاريف</button><button data-t="rep">التقارير</button><button data-t="set">الإعدادات</button></div>
 <div id="app"></div>
 <dialog id="dlg"></dialog>
+<dialog id="tour"></dialog>
 <script>
 let db=null,user=null,me=null,W=false,OWN=false,ready=0,tab='dash',dashDay=today(),edit=null,expDay=today(),attDay=today(),RF=addDays(today(),-29),RT=today();
 let S={emps:[],tx:[],att:[],exp:[],staff:[],set:{}};
@@ -105,6 +108,7 @@ function render(){
   if(!ready)return;document.querySelector('.tabs').style.display='flex';
   if(!role()){$('app').innerHTML='<div class="card"><b>مفيش صلاحية</b><p class="mut">اطلب من المالك يضيفك كمسؤول أو متابع.</p></div>';return}
   document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===tab));
+  if(!tourShown){tourShown=1;let sn=0;try{sn=localStorage.getItem('tourDone')}catch(e){}if(!sn)setTimeout(()=>openTour(0),400)}
   $('app').innerHTML=({dash:vDash,emp:vEmp,att:vAtt,exp:vExp,rep:vRep,set:vSet})[tab]();
 }
 function openDlg(h){$('dlg').innerHTML=h;if(!$('dlg').open)$('dlg').showModal()}
@@ -309,6 +313,33 @@ if(!standalone){
   }
 }
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+
+/* شرح التطبيق */
+let tourShown=0,ti=0;
+const STEPS=[
+['👋','أهلاً بيك','التطبيق ده بيدير موظفينك ومرتباتهم: الحضور والغياب، السلف والخصومات، المصاريف اليومية، وكشف القبض. هنعدي على كل جزء في دقيقة.'],
+['🏠','الرئيسية','بتشوف ملخص أي يوم: كام حاضر وغايب وفي إجازة، ومين لسه ما اتسجلش، ومصاريف اليوم، وجدول آخر 7 أيام. غيّر اليوم من خانة التاريخ.'],
+['📤','صورة الملخص','زر «صورة ملخص اليوم للواتساب» بيعمل صورة جاهزة تبعتها لصاحب الشغل أو للجروب.'],
+['👥','إضافة موظف','من تبويب «الموظفين» اكتب الاسم والكود ورقم الواتساب والمرتب، واختار الموظف بيتحاسب أسبوعي ولا كل 15 يوم ولا شهري. (للمالك والمسؤول بس)'],
+['💸','سلفة / أوفر تايم / جزاء / مكافأة','من كارت الموظف اضغط النوع اللي عايزه واكتب المبلغ والتاريخ وملاحظة لو حبيت. كلها بتدخل تلقائي في حساب الصافي.'],
+['✅','الحضور','اختار اليوم، واضغط الحالة جنب كل موظف: حاضر، غائب، غياب بخصم، أو إجازة. زر «الكل حاضر» بيسجل الجميع مرة واحدة، والضغط على نفس الحالة تاني بيلغيها.'],
+['✂️','غياب بخصم','لو الموظف غاب وعايز تخصم عليه اختار «غياب بخصم» واكتب مبلغ الخصم. الغياب العادي والإجازة من غير خصم.'],
+['🧾','كشف القبض','من كارت الموظف اضغط «كشف القبض»: بيحسب المرتب والحضور والخصومات والسلف ويطلّع الصافي. غيّر الفترة من التاريخين، واعمل صورة تبعتها للموظف.'],
+['🧮','المصاريف','سجّل مصاريف اليوم (أكل، مياه، كهرباء…) باختيار البند أو كتابة بند جديد، وشوف إجمالي اليوم والأيام اللي فاتت.'],
+['📊','التقارير','اختار فترة من تاريخين، وشوف صافي المرتبات والمصاريف وجدول كل موظف. تقدر تبعتها صورة للواتساب أو تنزّلها ملف CSV يفتح في Excel.'],
+['⚙️','الإعدادات والمستخدمين','غيّر اسم الشركة ورقم الواتساب. المالك بس هو اللي بيشوف قائمة المستخدمين ويحدد صلاحية كل واحد: مسؤول (يضيف ويعدل) أو متابع (يشوف بس).'],
+['📲','تثبيت التطبيق','لو شايف زر «تثبيت التطبيق» فوق، اضغطه عشان التطبيق يبقى على شاشة موبايلك زي أي تطبيق.'],
+['🎉','خلصنا','تقدر ترجع للشرح في أي وقت من زر «❓ شرح» اللي فوق. بالتوفيق!']
+];
+function openTour(i){ti=i||0;drawTour();if(!$('tour').open)$('tour').showModal()}
+function tourGo(n){if(n<0)n=0;if(n>=STEPS.length)return $('tour').close();ti=n;drawTour()}
+function drawTour(){
+  const [e,t,x]=STEPS[ti],last=ti===STEPS.length-1;
+  $('tour').innerHTML=`<div class="em">${e}</div><div class="tt">${t}</div><p>${x}</p>
+  <div class="mut">${ti+1} / ${STEPS.length}</div><div class="bar"><i style="width:${(ti+1)/STEPS.length*100}%"></i></div>
+  <div class="btns"><button class="b p" onclick="tourGo(${ti+1})">${last?'تمام فهمت':'التالي'}</button>${ti>0?`<button class="b" onclick="tourGo(${ti-1})">السابق</button>`:''}${last?'':'<button class="b" onclick="$(\'tour\').close()">تخطي</button>'}</div>`;
+}
+$('tour').addEventListener('close',()=>{try{localStorage.setItem('tourDone','1')}catch(e){}});
 init();
 </script>
 </body>
