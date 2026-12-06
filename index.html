@@ -43,14 +43,14 @@ dialog img{width:100%;border-radius:10px;border:1px solid var(--bd)}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 </head>
 <body>
-<div class="hd"><h1 id="ttl"></h1><button class="b" id="helpBtn" onclick="openTour(0)">❓ شرح</button></div>
+<div class="hd"><h1 id="ttl"></h1><div style="display:flex;gap:6px"><button class="b" id="outBtn" style="display:none;padding:7px 12px;white-space:nowrap" onclick="out()">🚪 خروج</button><button class="b" id="helpBtn" onclick="openTour(0)">❓ شرح</button></div></div>
 <div id="instBox" style="display:none;margin-bottom:10px"><button class="b p" id="inst" style="width:100%;padding:12px">📲 تثبيت التطبيق</button><p class="mut" id="instTip" style="display:none"></p></div>
 <div class="tabs"><button data-t="dash">الرئيسية</button><button data-t="emp">الموظفين</button><button data-t="att">الحضور</button><button data-t="exp">المصاريف</button><button data-t="rep">التقارير</button><button data-t="set">الإعدادات</button></div>
 <div id="app"></div>
 <dialog id="dlg"></dialog>
 <dialog id="tour"></dialog>
 <script>
-let db=null,user=null,me=null,W=false,OWN=false,ready=0,tab='dash',dashDay=today(),edit=null,expDay=today(),attDay=today(),RF=addDays(today(),-29),RT=today();
+let db=null,user=null,me=null,W=false,OWN=false,ADM=false,ready=0,tab='dash',dashDay=today(),edit=null,expDay=today(),attDay=today(),RF=addDays(today(),-29),RT=today();
 let S={emps:[],tx:[],att:[],exp:[],staff:[],set:{}};
 const $=id=>document.getElementById(id);
 function today(){return new Date().toISOString().slice(0,10)}
@@ -67,7 +67,7 @@ let auth,fs,myRole=null,unsubs=[];
 const put=(n,o)=>fs.collection(n).doc(o.id).set(o).catch(e=>alert('تعذر الحفظ: '+e.message));
 const del=(n,id)=>fs.collection(n).doc(id).delete().catch(e=>alert('تعذر الحذف: '+e.message));
 const setS=o=>put('meta',{...S.set,...o,id:'settings'});
-const role=()=>myRole==='pending'?null:myRole;
+const role=()=>(myRole==='owner'||myRole==='admin')?myRole:null;
 function init(){
   if(!window.firebase){$('app').textContent='تعذر تحميل مكتبة Firebase، تأكد من الإنترنت.';return}
   firebase.initializeApp(FBC);auth=firebase.auth();fs=firebase.firestore();
@@ -83,7 +83,7 @@ async function start(u){
     catch(e){try{await fs.collection('staff').doc(u.uid).set({email:u.email,role:'pending'})}catch(e2){$('app').textContent='خطأ: '+e2.message;return}}
     snap=await fs.collection('staff').doc(u.uid).get();
   }
-  myRole=snap.data().role;OWN=myRole==='owner';W=OWN||myRole==='admin';
+  myRole=snap.data().role;OWN=myRole==='owner';W=OWN||myRole==='admin';ADM=myRole==='admin';
   if(myRole==='pending'){document.querySelector('.tabs').style.display='none';$('app').innerHTML='<div class="card"><b>حسابك في انتظار الموافقة</b><p class="mut">اطلب من المالك يفعّل حسابك، وبعدها حدّث الصفحة.</p><button class="b" onclick="out()">خروج</button></div>';return}
   const got=new Set(),err=e=>{$('app').textContent='خطأ: '+e.message};
   ['emps','tx','att','exp','meta'].forEach(n=>unsubs.push(fs.collection(n).onSnapshot(q=>{
@@ -107,7 +107,9 @@ function render(){
   $('ttl').textContent='💼 '+co();
   if(!ready)return;document.querySelector('.tabs').style.display='flex';
   if(!role()){$('app').innerHTML='<div class="card"><b>مفيش صلاحية</b><p class="mut">اطلب من المالك يضيفك كمسؤول أو متابع.</p></div>';return}
-  document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===tab));
+  if(ADM&&!['att','exp'].includes(tab))tab='att';
+  document.querySelectorAll('.tabs button').forEach(b=>{b.style.display=(ADM&&!['att','exp'].includes(b.dataset.t))?'none':'';b.classList.toggle('on',b.dataset.t===tab)});
+  $('outBtn').style.display=ADM?'':'none';
   if(!tourShown){tourShown=1;let sn=0;try{sn=localStorage.getItem('tourDone')}catch(e){}if(!sn)setTimeout(()=>openTour(0),400)}
   $('app').innerHTML=({dash:vDash,emp:vEmp,att:vAtt,exp:vExp,rep:vRep,set:vSet})[tab]();
 }
@@ -169,8 +171,13 @@ function vAtt(){
   const get=id=>(S.att.find(a=>a.id===id+'_'+attDay)||{}).st;
   return `<div class="card"><input type="date" value="${attDay}" onchange="attDay=this.value;render()">
   <p class="mut">«غياب بخصم» بتحدد مبلغ الخصم وبيتخصم من الكشف. الغياب العادي والإجازة من غير خصم.</p>
-  ${S.emps.map(m=>{const s=get(m.id);return `<div class="li"><b>${esc(m.name)}</b><span>${[['p','حاضر'],['a','غائب'],['d','غياب بخصم'],['l','إجازة']].map(([k,n])=>`<button class="b st ${s===k?'on':''}" ${W?'':'disabled'} onclick="setAtt('${m.id}','${k}')">${n}${k==='d'&&s==='d'?' ('+fmt((S.att.find(a=>a.id===m.id+'_'+attDay)||{}).amt)+')':''}</button>`).join(' ')}</span></div>`}).join('')||'<p class="mut">أضف موظفين الأول.</p>'}
-  ${W&&S.emps.length?'<div class="btns"><button class="b" onclick="allP()">الكل حاضر</button></div>':''}</div>`;
+  ${S.emps.map(m=>{const s=get(m.id);return `<div class="li"><b>${esc(m.name)}</b><span>${[['p','حاضر'],['a','غائب'],['d','غياب بخصم'],['l','إجازة']].map(([k,n])=>`<button class="b st ${s===k?'on':''}" ${W?'':'disabled'} onclick="setAtt('${m.id}','${k}')">${n}${k==='d'&&s==='d'?' ('+fmt((S.att.find(a=>a.id===m.id+'_'+attDay)||{}).amt)+')':''}</button>`).join(' ')}</span>${W?`<button class="b" onclick="txPick('${m.id}')">➕ حركة مالية</button>`:''}</div>`}).join('')||'<p class="mut">أضف موظفين الأول.</p>'}
+  ${W&&S.emps.length?'<div class="btns"><button class="b" onclick="allP()">الكل حاضر</button></div>':''}</div>`+dayTx();
+}
+function txPick(id){const m=S.emps.find(x=>x.id===id);if(!m)return;openDlg(`<b>${esc(m.name)} — حركة مالية</b><div class="btns">${Object.entries(TX).map(([k,v])=>`<button class="b p" onclick="txDlg('${id}','${k}')">${v[0]}</button>`).join('')}</div><div class="btns"><button class="b" onclick="closeD()">إلغاء</button></div>`)}
+function dayTx(){
+  const l=S.tx.filter(t=>t.date===attDay&&TX[t.type]);
+  return `<div class="card"><b>حركات اليوم</b>${l.map(t=>{const m=S.emps.find(e=>e.id===t.emp),pl=TX[t.type][1]>0;return `<div class="li"><span>${esc(m?m.name:'')} · ${TX[t.type][0]} <span class="mut">${esc(t.note)}</span></span><span><b class="${pl?'pos':'neg'}">${pl?'+':'−'}${fmt(t.amt)}</b>${W?` <button class="b d" style="padding:2px 8px" onclick="del('tx','${t.id}')">✕</button>`:''}</span></div>`}).join('')||'<p class="mut">لا يوجد.</p>'}</div>`;
 }
 function setAtt(emp,st){const id=emp+'_'+attDay,c=S.att.find(a=>a.id===id);if(c&&c.st===st)return del('att',id);if(st==='d')return openDlg(`<b>غياب بخصم</b><input id="da" type="number" placeholder="مبلغ الخصم" value="${c?.amt||''}"><div class="btns"><button class="b p" onclick="dAbs('${emp}','${attDay}')">حفظ</button><button class="b" onclick="closeD()">إلغاء</button></div>`);put('att',{id,emp,date:attDay,st})}
 function dAbs(emp,date){const amt=+$('da').value;if(!amt)return alert('اكتب مبلغ الخصم');put('att',{id:emp+'_'+date,emp,date,st:'d',amt});closeD()}
@@ -251,7 +258,7 @@ function vExp(){
 function addExp(){
   const amt=+$('ea').value,cat=$('ec').value.trim();if(!amt||!cat)return alert('اكتب البند والمبلغ');
   expDay=$('ed').value||today();
-  if(!cats().includes(cat))setS({cats:[...cats(),cat]});
+  if(OWN&&!cats().includes(cat))setS({cats:[...cats(),cat]});
   put('exp',{id:uid(),cat,amt,note:$('ew').value.trim(),date:expDay});
 }
 function expImg(){
@@ -290,10 +297,10 @@ function vSet(){
   let h=`<div class="card"><b>الإعدادات</b>${W?`<span class="mut">اسم الشركة</span><input id="sc" value="${esc(co())}"><span class="mut">رقم واتساب لإرسال المصاريف</span><input id="sw" type="tel" value="${esc(S.set.waNum||'')}">
   <div class="btns"><button class="b p" onclick="setS({co:$('sc').value.trim()||'شركتي',waNum:$('sw').value.trim()})">حفظ</button></div>`:'<p class="mut">صلاحية متابعة فقط.</p>'}</div>`;
   h+=`<div class="card"><button class="b d" onclick="out()">تسجيل الخروج (${esc(me.email)})</button></div>`;
-  if(OWN)h+=`<div class="card"><b>المستخدمين</b><p class="mut">أي حد يسجل حساب جديد من صفحة الدخول بيظهر هنا «في الانتظار»، وانت تحدد صلاحيته: مسؤول (يضيف ويعدل) أو متابع (يشوف بس). «في الانتظار» = ممنوع.</p>${S.staff.map(x=>`<div class="li"><span>${esc(x.email)}</span><span>${x.user_id===me.uid?'<b>مالك</b>':`<select onchange="setRole('${x.user_id}',this.value)">${[['pending','في الانتظار'],['viewer','متابع'],['admin','مسؤول']].map(([k,n])=>`<option value="${k}" ${x.role===k?'selected':''}>${n}</option>`).join('')}</select>`}</span></div>`).join('')}</div>`;
+  if(OWN)h+=`<div class="card"><b>المستخدمين</b><p class="mut">أي حد يسجل حساب جديد من صفحة الدخول بيظهر هنا «في الانتظار»، وانت تحدد صلاحيته: ادمن (حضور ومصاريف وحركات مالية بس، من غير ما يشوف المرتبات) أو مالك (كل الصلاحيات ويقدر يقبل غيره). «في الانتظار» = ممنوع.</p>${S.staff.map(x=>`<div class="li"><span>${esc(x.email)}</span><span>${x.user_id===me.uid?'<b>مالك</b>':`<select onchange="setRole('${x.user_id}',this.value)">${[['pending','في الانتظار'],['admin','ادمن (حضور ومصاريف)'],['owner','مالك (كل الصلاحيات)']].map(([k,n])=>`<option value="${k}" ${x.role===k?'selected':''}>${n}</option>`).join('')}</select>`}</span></div>`).join('')}</div>`;
   return h;
 }
-function setRole(id,role){fs.collection('staff').doc(id).update({role}).catch(e=>alert(e.message))}
+function setRole(id,role){if(role==='owner'&&!confirm('المالك عنده كل الصلاحيات (المرتبات والتقارير والإعدادات) ويقدر يقبل ويغيّر صلاحيات غيره. متأكد؟')){render();return}fs.collection('staff').doc(id).update({role}).catch(e=>alert(e.message))}
 
 /* تثبيت التطبيق */
 let dp=null;
@@ -320,23 +327,33 @@ const STEPS=[
 ['👋','أهلاً بيك','التطبيق ده بيدير موظفينك ومرتباتهم: الحضور والغياب، السلف والخصومات، المصاريف اليومية، وكشف القبض. هنعدي على كل جزء في دقيقة.'],
 ['🏠','الرئيسية','بتشوف ملخص أي يوم: كام حاضر وغايب وفي إجازة، ومين لسه ما اتسجلش، ومصاريف اليوم، وجدول آخر 7 أيام. غيّر اليوم من خانة التاريخ.'],
 ['📤','صورة الملخص','زر «صورة ملخص اليوم للواتساب» بيعمل صورة جاهزة تبعتها لصاحب الشغل أو للجروب.'],
-['👥','إضافة موظف','من تبويب «الموظفين» اكتب الاسم والكود ورقم الواتساب والمرتب، واختار الموظف بيتحاسب أسبوعي ولا كل 15 يوم ولا شهري. (للمالك والمسؤول بس)'],
-['💸','سلفة / أوفر تايم / جزاء / مكافأة','من كارت الموظف اضغط النوع اللي عايزه واكتب المبلغ والتاريخ وملاحظة لو حبيت. كلها بتدخل تلقائي في حساب الصافي.'],
+['👥','إضافة موظف','من تبويب «الموظفين» اكتب الاسم والكود ورقم الواتساب والمرتب، واختار الموظف بيتحاسب أسبوعي ولا كل 15 يوم ولا شهري. (للمالك بس)'],
+['💸','سلفة / أوفر تايم / جزاء / مكافأة','من كارت الموظف (أو من زر «➕ حركة مالية» في الحضور) اختار النوع واكتب المبلغ والتاريخ وملاحظة لو حبيت. كلها بتدخل تلقائي في حساب الصافي.'],
 ['✅','الحضور','اختار اليوم، واضغط الحالة جنب كل موظف: حاضر، غائب، غياب بخصم، أو إجازة. زر «الكل حاضر» بيسجل الجميع مرة واحدة، والضغط على نفس الحالة تاني بيلغيها.'],
 ['✂️','غياب بخصم','لو الموظف غاب وعايز تخصم عليه اختار «غياب بخصم» واكتب مبلغ الخصم. الغياب العادي والإجازة من غير خصم.'],
 ['🧾','كشف القبض','من كارت الموظف اضغط «كشف القبض»: بيحسب المرتب والحضور والخصومات والسلف ويطلّع الصافي. غيّر الفترة من التاريخين، واعمل صورة تبعتها للموظف.'],
 ['🧮','المصاريف','سجّل مصاريف اليوم (أكل، مياه، كهرباء…) باختيار البند أو كتابة بند جديد، وشوف إجمالي اليوم والأيام اللي فاتت.'],
 ['📊','التقارير','اختار فترة من تاريخين، وشوف صافي المرتبات والمصاريف وجدول كل موظف. تقدر تبعتها صورة للواتساب أو تنزّلها ملف CSV يفتح في Excel.'],
-['⚙️','الإعدادات والمستخدمين','غيّر اسم الشركة ورقم الواتساب. المالك بس هو اللي بيشوف قائمة المستخدمين ويحدد صلاحية كل واحد: مسؤول (يضيف ويعدل) أو متابع (يشوف بس).'],
+['⚙️','الإعدادات والمستخدمين','غيّر اسم الشركة ورقم الواتساب. وتحت «المستخدمين» تحدد صلاحية كل حد سجّل: ادمن (حضور ومصاريف وحركات مالية بس، من غير ما يشوف المرتبات) أو مالك (كل الصلاحيات ويقدر يقبل غيره).'],
 ['📲','تثبيت التطبيق','لو شايف زر «تثبيت التطبيق» فوق، اضغطه عشان التطبيق يبقى على شاشة موبايلك زي أي تطبيق.'],
 ['🎉','خلصنا','تقدر ترجع للشرح في أي وقت من زر «❓ شرح» اللي فوق. بالتوفيق!']
 ];
+const STEPS_ADM=[
+['👋','أهلاً بيك','هنا هتسجل حضور الموظفين والحركات المالية والمصاريف اليومية. الشرح ده بياخد دقيقة.'],
+['✅','الحضور','اختار اليوم واضغط الحالة جنب كل موظف: حاضر، غائب، غياب بخصم، أو إجازة. زر «الكل حاضر» بيسجل الجميع مرة واحدة، والضغط على نفس الحالة تاني بيلغيها.'],
+['✂️','غياب بخصم','لو الموظف غاب وعايز تخصم عليه اختار «غياب بخصم» واكتب مبلغ الخصم. الغياب العادي والإجازة من غير خصم.'],
+['💸','سلفة / أوفر تايم / جزاء / مكافأة','جنب كل موظف اضغط «➕ حركة مالية» واختار النوع واكتب المبلغ. هتلاقي حركات اليوم تحت، وتقدر تمسح أي حركة غلط بزر ✕.'],
+['🧮','المصاريف','سجّل مصاريف اليوم (أكل، مياه، كهرباء…) باختيار البند أو كتابة بند، وشوف إجمالي اليوم والأيام اللي فاتت.'],
+['📲','التثبيت والخروج','اضغط «تثبيت التطبيق» لو ظهر فوق عشان يبقى على شاشة موبايلك، وزر «🚪 خروج» بيسجّل خروجك.'],
+['🎉','خلصنا','تقدر ترجع للشرح في أي وقت من زر «❓ شرح» اللي فوق. بالتوفيق!']
+];
+const steps=()=>ADM?STEPS_ADM:STEPS;
 function openTour(i){ti=i||0;drawTour();if(!$('tour').open)$('tour').showModal()}
-function tourGo(n){if(n<0)n=0;if(n>=STEPS.length)return $('tour').close();ti=n;drawTour()}
+function tourGo(n){if(n<0)n=0;if(n>=steps().length)return $('tour').close();ti=n;drawTour()}
 function drawTour(){
-  const [e,t,x]=STEPS[ti],last=ti===STEPS.length-1;
+  const [e,t,x]=steps()[ti],last=ti===steps().length-1;
   $('tour').innerHTML=`<div class="em">${e}</div><div class="tt">${t}</div><p>${x}</p>
-  <div class="mut">${ti+1} / ${STEPS.length}</div><div class="bar"><i style="width:${(ti+1)/STEPS.length*100}%"></i></div>
+  <div class="mut">${ti+1} / ${steps().length}</div><div class="bar"><i style="width:${(ti+1)/steps().length*100}%"></i></div>
   <div class="btns"><button class="b p" onclick="tourGo(${ti+1})">${last?'تمام فهمت':'التالي'}</button>${ti>0?`<button class="b" onclick="tourGo(${ti-1})">السابق</button>`:''}${last?'':'<button class="b" onclick="$(\'tour\').close()">تخطي</button>'}</div>`;
 }
 $('tour').addEventListener('close',()=>{try{localStorage.setItem('tourDone','1')}catch(e){}});
