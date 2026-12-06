@@ -121,7 +121,7 @@ const closeD=()=>$('dlg').close();
 
 /* الموظفين */
 function dashData(){
-  const day=dashDay,a0=S.att.filter(a=>a.date===day),ab=a=>a.st==='a'||a.st==='d';
+  const day=dashDay,a0=liveAtt().filter(a=>a.date===day),ab=a=>a.st==='a'||a.st==='d';
   return {a0,P:a0.filter(a=>a.st==='p'),A:a0.filter(ab),L:a0.filter(a=>a.st==='l'),N:S.emps.filter(m=>!a0.some(a=>a.emp===m.id)),ab,exd:d=>S.exp.filter(e=>e.date===d).reduce((s,e)=>s+e.amt,0)};
 }
 function vDash(){
@@ -134,7 +134,7 @@ function vDash(){
   <div class="btns"><button class="b p" onclick="dashImg()">صورة ملخص اليوم للواتساب</button></div></div>`
   +box('حاضر',D.P.map(nm),'pos')+box('غائب',D.A.map(nm),'neg')+box('إجازة',D.L.map(nm),'')+box('لم يتم تسجيله',D.N.map(m=>esc(m.name)),'')+dashBr(D,day)
   +`<div class="card"><b>مصاريف اليوم حسب البند</b>${Object.entries(bc).map(([k,v])=>`<div class="li"><span>${esc(k)}</span><b>${fmt(v)}</b></div>`).join('')||'<p class="mut">لا يوجد.</p>'}</div>
-  <div class="card scroll"><b>آخر 7 أيام</b><table><tr><th>اليوم</th><th>حاضر</th><th>غائب</th><th>المصاريف</th></tr>${days.map(d=>{const x=S.att.filter(a=>a.date===d);return `<tr><td>${d}</td><td>${x.filter(a=>a.st==='p').length}</td><td>${x.filter(a=>a.st==='a'||a.st==='d').length}</td><td><b>${fmt(D.exd(d))}</b></td></tr>`}).join('')}</table></div>`;
+  <div class="card scroll"><b>آخر 7 أيام</b><table><tr><th>اليوم</th><th>حاضر</th><th>غائب</th><th>المصاريف</th></tr>${days.map(d=>{const x=liveAtt().filter(a=>a.date===d);return `<tr><td>${d}</td><td>${x.filter(a=>a.st==='p').length}</td><td>${x.filter(a=>a.st==='a'||a.st==='d').length}</td><td><b>${fmt(D.exd(d))}</b></td></tr>`}).join('')}</table></div>`;
 }
 function dashImg(){
   const D=dashData(),nm=a=>(S.emps.find(e=>e.id===a.emp)||{}).name||'',te=D.exd(dashDay);
@@ -163,7 +163,27 @@ function saveEmp(){
   const old=edit?S.emps.find(x=>x.id===edit):{};
   put('emps',{...old,id:old.id||uid(),name,code:$('fc').value.trim(),phone:$('fp').value.trim(),salary:+$('fs').value||0,per:$('fd').value,branch});edit=null;
 }
-function delEmp(id){openDlg(`<p>حذف الموظف؟ (حركاته القديمة هتفضل محفوظة)</p><div class="btns"><button class="b d" onclick="del('emps','${id}');closeD()">نعم احذف</button><button class="b" onclick="closeD()">إلغاء</button></div>`)}
+const liveAtt=()=>{const ids=new Set(S.emps.map(m=>m.id));return S.att.filter(a=>ids.has(a.emp))};
+function empData(id){return {att:S.att.filter(a=>a.emp===id),tx:S.tx.filter(t=>t.emp===id),pay:S.pay.filter(p=>p.emp===id)}}
+function orphans(){const ids=new Set(S.emps.map(m=>m.id)),f=a=>a.filter(x=>!ids.has(x.emp));return {att:f(S.att),tx:f(S.tx),pay:f(S.pay)}}
+async function wipe(ops){
+  try{for(let i=0;i<ops.length;i+=400){const b=fs.batch();ops.slice(i,i+400).forEach(([c,id])=>b.delete(fs.collection(c).doc(id)));await b.commit()}}
+  catch(e){alert('تعذر الحذف: '+e.message)}
+}
+const opsOf=d=>[...d.att.map(x=>['att',x.id]),...d.tx.map(x=>['tx',x.id]),...d.pay.map(x=>['pay',x.id])];
+function delEmp(id){
+  const m=S.emps.find(x=>x.id===id),d=empData(id);
+  openDlg(`<p>حذف <b>${esc(m?m.name:'')}</b> نهائياً؟</p><p class="mut">هيتمسح معاه كل بياناته: ${d.att.length} يوم حضور وغياب، ${d.tx.length} حركة مالية (سلف وأوفر وجزاءات ومكافآت)، و${d.pay.length} صرف مرتب (وده هيتشال كمان من خزنة الفرع). مش هترجع تاني.</p><div class="btns"><button class="b d" onclick="delEmpGo('${id}')">نعم احذف كله</button><button class="b" onclick="closeD()">إلغاء</button></div>`)
+}
+async function delEmpGo(id){const ops=opsOf(empData(id));ops.push(['emps',id]);closeD();await wipe(ops)}
+function cleanCard(){
+  const o=orphans(),n=o.att.length+o.tx.length+o.pay.length;
+  return `<div class="card"><b>تنظيف البيانات</b>${n?`<p class="mut">فيه بيانات لموظفين اتحذفوا قبل كده: ${o.att.length} حضور وغياب، ${o.tx.length} حركة مالية، ${o.pay.length} صرف مرتب.</p><div class="btns"><button class="b d" onclick="cleanGo()">امسح البيانات دي</button></div>`:'<p class="mut">مفيش بيانات متبقية لموظفين محذوفين.</p>'}</div>`;
+}
+function cleanGo(){
+  const o=orphans();
+  openDlg(`<p>مسح ${o.att.length} حضور وغياب و${o.tx.length} حركة مالية و${o.pay.length} صرف مرتب لموظفين محذوفين؟</p><p class="mut">السلف والمرتبات دي هتتشال كمان من خزنة الفروع. مش هترجع تاني.</p><div class="btns"><button class="b d" onclick="closeD();wipe(opsOf(orphans()))">نعم امسح</button><button class="b" onclick="closeD()">إلغاء</button></div>`);
+}
 function txDlg(id,type){
   const m=S.emps.find(x=>x.id===id);
   openDlg(`<b>${TX[type][0]} — ${esc(m.name)}</b><input id="ta" type="number" placeholder="المبلغ"><input id="td" type="date" value="${today()}"><input id="tn" placeholder="ملاحظة (اختياري)">
@@ -187,7 +207,7 @@ function vAtt(){
 }
 function txPick(id){const m=S.emps.find(x=>x.id===id);if(!m)return;openDlg(`<b>${esc(m.name)} — حركة مالية</b><div class="btns">${Object.entries(TX).map(([k,v])=>`<button class="b p" onclick="txDlg('${id}','${k}')">${v[0]}</button>`).join('')}</div><div class="btns"><button class="b" onclick="closeD()">إلغاء</button></div>`)}
 function dayTx(){
-  const l=S.tx.filter(t=>t.date===attDay&&TX[t.type]&&inBr((S.emps.find(e=>e.id===t.emp)||{}).branch,attBr));
+  const l=S.tx.filter(t=>t.date===attDay&&TX[t.type]&&S.emps.some(e=>e.id===t.emp)&&inBr((S.emps.find(e=>e.id===t.emp)||{}).branch,attBr));
   return `<div class="card"><b>حركات اليوم</b>${l.map(t=>{const m=S.emps.find(e=>e.id===t.emp),pl=TX[t.type][1]>0;return `<div class="li"><span>${esc(m?m.name:'')} · ${TX[t.type][0]} <span class="mut">${esc(t.note)}</span></span><span><b class="${pl?'pos':'neg'}">${pl?'+':'−'}${fmt(t.amt)}</b>${W?` <button class="b d" style="padding:2px 8px" onclick="del('tx','${t.id}')">✕</button>`:''}</span></div>`}).join('')||'<p class="mut">لا يوجد.</p>'}</div>`;
 }
 function setAtt(emp,st){const id=emp+'_'+attDay,c=S.att.find(a=>a.id===id);if(c&&c.st===st)return del('att',id);if(st==='d')return openDlg(`<b>غياب بخصم</b><input id="da" type="number" placeholder="مبلغ الخصم" value="${c?.amt||''}"><div class="btns"><button class="b p" onclick="dAbs('${emp}','${attDay}')">حفظ</button><button class="b" onclick="closeD()">إلغاء</button></div>`);put('att',{id,emp,date:attDay,st})}
@@ -330,6 +350,7 @@ function vSet(){
   <div class="btns"><button class="b p" onclick="setS({co:$('sc').value.trim()||'شركتي',waNum:$('sw').value.trim()})">حفظ</button></div>`:'<p class="mut">صلاحية متابعة فقط.</p>'}</div>`;
   h+=`<div class="card"><button class="b d" onclick="out()">تسجيل الخروج (${esc(me.email)})</button></div>`;
   if(OWN)h+=`<div class="card"><b>المستخدمين</b><p class="mut">أي حد يسجل حساب جديد من صفحة الدخول بيظهر هنا «في الانتظار»، وانت تحدد صلاحيته: ادمن (حضور ومصاريف وحركات مالية بس، من غير ما يشوف المرتبات) أو مالك (كل الصلاحيات ويقدر يقبل غيره). «في الانتظار» = ممنوع.</p>${S.staff.map(x=>`<div class="li"><span>${esc(x.email)}</span><span>${x.user_id===me.uid?'<b>مالك</b>':`<select onchange="setRole('${x.user_id}',this.value)">${[['pending','في الانتظار'],['admin','ادمن (حضور ومصاريف)'],['owner','مالك (كل الصلاحيات)']].map(([k,n])=>`<option value="${k}" ${x.role===k?'selected':''}>${n}</option>`).join('')}</select>`}</span></div>`).join('')}</div>`;
+  if(OWN)h+=cleanCard();
   return h;
 }
 function setRole(id,role){if(role==='owner'&&!confirm('المالك عنده كل الصلاحيات (المرتبات والتقارير والإعدادات) ويقدر يقبل ويغيّر صلاحيات غيره. متأكد؟')){render();return}fs.collection('staff').doc(id).update({role}).catch(e=>alert(e.message))}
@@ -464,7 +485,7 @@ const STEPS=[
 ['👋','أهلاً بيك','التطبيق ده بيدير موظفينك ومرتباتهم وخزنة فروعك: الحضور والغياب، السلف والخصومات، المصاريف اليومية، الدخل، كشف القبض، والتقارير. هنعدي على كل بند في دقيقتين.'],
 ['🏠','الرئيسية','بتشوف ملخص أي يوم: كام حاضر وغايب وفي إجازة، ومين لسه ما اتسجلش، ومصاريف اليوم، وجدول آخر 7 أيام. غيّر اليوم من خانة التاريخ.'],
 ['📤','صورة الملخص','زر «صورة ملخص اليوم للواتساب» بيعمل صورة جاهزة تبعتها لصاحب الشغل أو للجروب.'],
-['👥','إضافة موظف','من تبويب «الموظفين» اكتب الاسم والكود ورقم الواتساب والمرتب، واختار الفرع (الدواجن أو الحدائق أو حلوان)، واختار الموظف بيتحاسب أسبوعي ولا كل 15 يوم ولا شهري. (للمالك بس)'],
+['👥','إضافة موظف','من تبويب «الموظفين» اكتب الاسم والكود ورقم الواتساب والمرتب، واختار الفرع (الدواجن أو الحدائق أو حلوان)، واختار الموظف بيتحاسب أسبوعي ولا كل 15 يوم ولا شهري. حذف الموظف بيمسح كل بياناته (حضور وحركات وصرف). (للمالك بس)'],
 ['💸','سلفة / أوفر تايم / جزاء / مكافأة','سلفة: فلوس بياخدها الموظف مقدماً، بتتخصم من صافيه وبتتخصم من خزنة الفرع اللي تختاره. أوفر تايم: بيتضاف على الصافي. مكافأة: مبلغ إضافي بيتضاف. جزاء / خصم: بيتخصم من الصافي. من كارت الموظف (أو زر «➕ حركة مالية» في الحضور) اختار النوع واكتب المبلغ والتاريخ وملاحظة لو حبيت.'],
 ['✅','الحضور','اختار اليوم، واضغط اسم الفرع من الأزرار اللي فوق عشان تشوف موظفينه بس، وبعدين اضغط الحالة جنب كل موظف: حاضر، غائب، غياب بخصم، أو إجازة. زر «الكل حاضر» بيسجل الجميع مرة واحدة، والضغط على نفس الحالة تاني بيلغيها.'],
 ['✂️','غياب بخصم','لو الموظف غاب وعايز تخصم عليه اختار «غياب بخصم» واكتب مبلغ الخصم. الغياب العادي والإجازة من غير خصم.'],
