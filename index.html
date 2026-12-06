@@ -37,6 +37,8 @@ dialog img{width:100%;border-radius:10px;border:1px solid var(--bd)}
 .scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px 4px;border-bottom:1px solid var(--bd);text-align:center;white-space:nowrap}.tabs button{padding:8px 2px;font-size:13px}.st{padding:6px 10px}.st.on{background:var(--pr);color:#fff}
 .hd{display:flex;justify-content:space-between;align-items:center;gap:8px}.hd h1{margin:6px 0 10px}#helpBtn{padding:7px 12px;white-space:nowrap}
 #tour{text-align:center}#tour .em{font-size:56px;line-height:1.2}#tour .tt{font-size:19px;font-weight:700;color:var(--pr)}#tour p{line-height:1.9;margin:10px 0 14px;font-size:15px}.bar{height:5px;border-radius:5px;background:var(--bd);overflow:hidden;margin:6px 0 4px}.bar i{display:block;height:100%;background:var(--pr);transition:width .25s}#tour .btns button{flex:1}
+.tabs{overflow-x:auto;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}.tabs button{flex:1 0 auto;padding:8px 12px;white-space:nowrap}
+.big2{font-size:26px;font-weight:700}
 </style>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
@@ -45,13 +47,13 @@ dialog img{width:100%;border-radius:10px;border:1px solid var(--bd)}
 <body>
 <div class="hd"><h1 id="ttl"></h1><div style="display:flex;gap:6px"><button class="b" id="outBtn" style="display:none;padding:7px 12px;white-space:nowrap" onclick="out()">🚪 خروج</button><button class="b" id="helpBtn" onclick="openTour(0)">❓ شرح</button></div></div>
 <div id="instBox" style="display:none;margin-bottom:10px"><button class="b p" id="inst" style="width:100%;padding:12px">📲 تثبيت التطبيق</button><p class="mut" id="instTip" style="display:none"></p></div>
-<div class="tabs"><button data-t="dash">الرئيسية</button><button data-t="emp">الموظفين</button><button data-t="att">الحضور</button><button data-t="exp">المصاريف</button><button data-t="rep">التقارير</button><button data-t="set">الإعدادات</button></div>
+<div class="tabs"><button data-t="dash">الرئيسية</button><button data-t="emp">الموظفين</button><button data-t="att">الحضور</button><button data-t="exp">المصاريف</button><button data-t="inc">الدخل</button><button data-t="rep">التقارير</button><button data-t="set">الإعدادات</button></div>
 <div id="app"></div>
 <dialog id="dlg"></dialog>
 <dialog id="tour"></dialog>
 <script>
 let db=null,user=null,me=null,W=false,OWN=false,ADM=false,ready=0,tab='dash',dashDay=today(),edit=null,expDay=today(),attDay=today(),RF=addDays(today(),-29),RT=today();
-let S={emps:[],tx:[],att:[],exp:[],staff:[],set:{}};
+let S={emps:[],tx:[],att:[],exp:[],inc:[],pay:[],staff:[],set:{},incErr:''};
 const $=id=>document.getElementById(id);
 function today(){return new Date().toISOString().slice(0,10)}
 function addDays(d,n){const x=new Date(d);x.setDate(x.getDate()+n);return x.toISOString().slice(0,10)}
@@ -90,6 +92,7 @@ async function start(u){
     if(n==='meta'){S.set={};q.docs.forEach(d=>{if(d.id==='settings')S.set=d.data()})}else S[n]=q.docs.map(d=>({...d.data(),id:d.id}));
     got.add(n);if(got.size===5){ready=1;render()}
   },err)));
+  if(OWN)['inc','pay'].forEach(n=>unsubs.push(fs.collection(n).onSnapshot(q=>{S.incErr='';S[n]=q.docs.map(d=>({...d.data(),id:d.id}));if(ready)render()},e=>{S.incErr=e.message;if(ready)render()})));
   if(OWN)unsubs.push(fs.collection('staff').onSnapshot(q=>{S.staff=q.docs.map(d=>({user_id:d.id,...d.data()}));if(ready)render()},err));
 }
 function loginView(mode){
@@ -106,12 +109,12 @@ function render(){
   if(!me)return;
   $('ttl').textContent='💼 '+co();
   if(!ready)return;document.querySelector('.tabs').style.display='flex';
-  if(!role()){$('app').innerHTML='<div class="card"><b>مفيش صلاحية</b><p class="mut">اطلب من المالك يضيفك كمسؤول أو متابع.</p></div>';return}
+  if(!role()){$('app').innerHTML='<div class="card"><b>مفيش صلاحية</b><p class="mut">اطلب من المالك يفعّل حسابك.</p></div>';return}
   if(ADM&&!['att','exp'].includes(tab))tab='att';
   document.querySelectorAll('.tabs button').forEach(b=>{b.style.display=(ADM&&!['att','exp'].includes(b.dataset.t))?'none':'';b.classList.toggle('on',b.dataset.t===tab)});
   $('outBtn').style.display=ADM?'':'none';
   if(!tourShown){tourShown=1;let sn=0;try{sn=localStorage.getItem('tourDone')}catch(e){}if(!sn)setTimeout(()=>openTour(0),400)}
-  $('app').innerHTML=({dash:vDash,emp:vEmp,att:vAtt,exp:vExp,rep:vRep,set:vSet})[tab]();
+  $('app').innerHTML=({dash:vDash,emp:vEmp,att:vAtt,exp:vExp,inc:vInc,rep:vRep,set:vSet})[tab]();
 }
 function openDlg(h){$('dlg').innerHTML=h;if(!$('dlg').open)$('dlg').showModal()}
 const closeD=()=>$('dlg').close();
@@ -129,7 +132,7 @@ function vDash(){
   return `<div class="card"><input type="date" value="${day}" onchange="dashDay=this.value;render()">
   <div class="row" style="text-align:center;margin-top:8px"><div><span class="mut">إجمالي الموظفين</span><div class="big">${S.emps.length}</div></div><div><span class="mut">مصاريف اليوم</span><div class="big">${fmt(D.exd(day))} ج</div></div></div>
   <div class="btns"><button class="b p" onclick="dashImg()">صورة ملخص اليوم للواتساب</button></div></div>`
-  +box('حاضر',D.P.map(nm),'pos')+box('غائب',D.A.map(nm),'neg')+box('إجازة',D.L.map(nm),'')+box('لم يتم تسجيله',D.N.map(m=>esc(m.name)),'')
+  +box('حاضر',D.P.map(nm),'pos')+box('غائب',D.A.map(nm),'neg')+box('إجازة',D.L.map(nm),'')+box('لم يتم تسجيله',D.N.map(m=>esc(m.name)),'')+dashBr(D,day)
   +`<div class="card"><b>مصاريف اليوم حسب البند</b>${Object.entries(bc).map(([k,v])=>`<div class="li"><span>${esc(k)}</span><b>${fmt(v)}</b></div>`).join('')||'<p class="mut">لا يوجد.</p>'}</div>
   <div class="card scroll"><b>آخر 7 أيام</b><table><tr><th>اليوم</th><th>حاضر</th><th>غائب</th><th>المصاريف</th></tr>${days.map(d=>{const x=S.att.filter(a=>a.date===d);return `<tr><td>${d}</td><td>${x.filter(a=>a.st==='p').length}</td><td>${x.filter(a=>a.st==='a'||a.st==='d').length}</td><td><b>${fmt(D.exd(d))}</b></td></tr>`}).join('')}</table></div>`;
 }
@@ -145,43 +148,51 @@ function vEmp(){
   <input id="fn" placeholder="اسم الموظف" value="${esc(e?.name)}">
   <div class="row"><input id="fc" placeholder="الكود" value="${esc(e?.code||nc)}"><input id="fp" type="tel" placeholder="رقم الواتساب" value="${esc(e?.phone)}"></div>
   <div class="row"><input id="fs" type="number" placeholder="المرتب" value="${e?.salary||''}"><select id="fd">${Object.entries(PER).map(([k,v])=>`<option value="${k}" ${e?.per===k?'selected':''}>${v[0]}</option>`).join('')}</select></div>
+  <select id="fb"><option value="">اختار الفرع</option>${BR.map(b=>`<option ${(e?.branch||empBr)===b?'selected':''}>${b}</option>`).join('')}</select>
   <div class="btns"><button class="b p" onclick="saveEmp()">${e?'حفظ التعديل':'إضافة'}</button>${e?'<button class="b" onclick="edit=null;render()">إلغاء</button>':''}</div></div>`:'';
   if(!S.emps.length)h+='<p class="mut">لسه مفيش موظفين.</p>';
-  S.emps.forEach(m=>{h+=`<div class="card"><div class="li" style="border:0"><div><b>${esc(m.name)}</b> <span class="mut">${esc(m.code)}</span><div class="mut">${PER[m.per][0]} · ${esc(m.phone||'بدون رقم')}</div></div><div class="big">${fmt(m.salary)}</div></div>
+  else{const c={'':S.emps.length,'-':S.emps.filter(m=>!m.branch).length};BR.forEach(b=>c[b]=S.emps.filter(m=>m.branch===b).length);if(empBr==='-'&&!c['-'])empBr='';h+=chips(empBr,'empBr',c,c['-']>0)}
+  S.emps.filter(m=>inBr(m.branch,empBr)).forEach(m=>{h+=`<div class="card"><div class="li" style="border:0"><div><b>${esc(m.name)}</b> <span class="mut">${esc(m.code)}</span><div class="mut">${esc(m.branch||'بدون فرع')} · ${PER[m.per][0]} · ${esc(m.phone||'بدون رقم')}</div></div><div class="big">${fmt(m.salary)}</div></div>
   <div class="btns">${W?Object.entries(TX).map(([k,v])=>`<button class="b" onclick="txDlg('${m.id}','${k}')">${v[0]}</button>`).join(''):''}
   <button class="b p" onclick="slipDlg('${m.id}')">كشف القبض</button>
   ${W?`<button class="b" onclick="edit='${m.id}';render();scrollTo(0,0)">تعديل</button><button class="b d" onclick="delEmp('${m.id}')">حذف</button>`:''}</div></div>`});
   return h;
 }
 function saveEmp(){
-  const name=$('fn').value.trim();if(!name)return alert('اكتب اسم الموظف');
+  const name=$('fn').value.trim();if(!name)return alert('اكتب اسم الموظف');const branch=$('fb').value;if(!branch)return alert('اختار الفرع');
   const old=edit?S.emps.find(x=>x.id===edit):{};
-  put('emps',{...old,id:old.id||uid(),name,code:$('fc').value.trim(),phone:$('fp').value.trim(),salary:+$('fs').value||0,per:$('fd').value});edit=null;
+  put('emps',{...old,id:old.id||uid(),name,code:$('fc').value.trim(),phone:$('fp').value.trim(),salary:+$('fs').value||0,per:$('fd').value,branch});edit=null;
 }
 function delEmp(id){openDlg(`<p>حذف الموظف؟ (حركاته القديمة هتفضل محفوظة)</p><div class="btns"><button class="b d" onclick="del('emps','${id}');closeD()">نعم احذف</button><button class="b" onclick="closeD()">إلغاء</button></div>`)}
 function txDlg(id,type){
   const m=S.emps.find(x=>x.id===id);
   openDlg(`<b>${TX[type][0]} — ${esc(m.name)}</b><input id="ta" type="number" placeholder="المبلغ"><input id="td" type="date" value="${today()}"><input id="tn" placeholder="ملاحظة (اختياري)">
+  ${type==='advance'?`<span class="mut">تتخصم من خزنة فرع</span><select id="tf">${BR.map(b=>`<option ${m.branch===b?'selected':''}>${b}</option>`).join('')}<option value="" ${BR.includes(m.branch)?'':'selected'}>بدون خصم من أي فرع</option></select>`:''}
   <div class="btns"><button class="b p" onclick="addTx('${id}','${type}')">حفظ</button><button class="b" onclick="closeD()">إلغاء</button></div>`);
 }
-function addTx(emp,type){const amt=+$('ta').value;if(!amt)return alert('اكتب المبلغ');put('tx',{id:uid(),emp,type,amt,date:$('td').value||today(),note:$('tn').value.trim()});closeD()}
+function addTx(emp,type){const amt=+$('ta').value;if(!amt)return alert('اكتب المبلغ');put('tx',{id:uid(),emp,type,amt,date:$('td').value||today(),note:$('tn').value.trim(),...(type==='advance'&&$('tf')?{fromBr:$('tf').value}:{})});closeD()}
 
 /* حضور وغياب */
 function vAtt(){
   const get=id=>(S.att.find(a=>a.id===id+'_'+attDay)||{}).st;
+  const none=S.emps.some(m=>!m.branch);if(attBr==='-'&&!none)attBr='';
+  const L=S.emps.filter(m=>inBr(m.branch,attBr)),cnt={'':S.emps.length,'-':S.emps.filter(m=>!m.branch).length};BR.forEach(b=>cnt[b]=S.emps.filter(m=>m.branch===b).length);
+  const sv=L.map(m=>get(m.id)),sp=sv.filter(x=>x==='p').length,sa=sv.filter(x=>x==='a'||x==='d').length,sl=sv.filter(x=>x==='l').length;
   return `<div class="card"><input type="date" value="${attDay}" onchange="attDay=this.value;render()">
+  ${chips(attBr,'attBr',cnt,none)}
+  <p class="mut" style="margin:4px 0">حاضر ${sp} · غائب ${sa} · إجازة ${sl} · لسه ${L.length-sp-sa-sl}</p>
   <p class="mut">«غياب بخصم» بتحدد مبلغ الخصم وبيتخصم من الكشف. الغياب العادي والإجازة من غير خصم.</p>
-  ${S.emps.map(m=>{const s=get(m.id);return `<div class="li"><b>${esc(m.name)}</b><span>${[['p','حاضر'],['a','غائب'],['d','غياب بخصم'],['l','إجازة']].map(([k,n])=>`<button class="b st ${s===k?'on':''}" ${W?'':'disabled'} onclick="setAtt('${m.id}','${k}')">${n}${k==='d'&&s==='d'?' ('+fmt((S.att.find(a=>a.id===m.id+'_'+attDay)||{}).amt)+')':''}</button>`).join(' ')}</span>${W?`<button class="b" onclick="txPick('${m.id}')">➕ حركة مالية</button>`:''}</div>`}).join('')||'<p class="mut">أضف موظفين الأول.</p>'}
-  ${W&&S.emps.length?'<div class="btns"><button class="b" onclick="allP()">الكل حاضر</button></div>':''}</div>`+dayTx();
+  ${L.map(m=>{const s=get(m.id);return `<div class="li"><b>${esc(m.name)}</b><span>${[['p','حاضر'],['a','غائب'],['d','غياب بخصم'],['l','إجازة']].map(([k,n])=>`<button class="b st ${s===k?'on':''}" ${W?'':'disabled'} onclick="setAtt('${m.id}','${k}')">${n}${k==='d'&&s==='d'?' ('+fmt((S.att.find(a=>a.id===m.id+'_'+attDay)||{}).amt)+')':''}</button>`).join(' ')}</span>${W?`<button class="b" onclick="txPick('${m.id}')">➕ حركة مالية</button>`:''}</div>`}).join('')||`<p class="mut">${S.emps.length?'مفيش موظفين في الفرع ده.':'أضف موظفين الأول.'}</p>`}
+  ${W&&L.length?`<div class="btns"><button class="b" onclick="allP()">الكل حاضر${attBr&&attBr!=='-'?' ('+attBr+')':''}</button></div>`:''}</div>`+dayTx();
 }
 function txPick(id){const m=S.emps.find(x=>x.id===id);if(!m)return;openDlg(`<b>${esc(m.name)} — حركة مالية</b><div class="btns">${Object.entries(TX).map(([k,v])=>`<button class="b p" onclick="txDlg('${id}','${k}')">${v[0]}</button>`).join('')}</div><div class="btns"><button class="b" onclick="closeD()">إلغاء</button></div>`)}
 function dayTx(){
-  const l=S.tx.filter(t=>t.date===attDay&&TX[t.type]);
+  const l=S.tx.filter(t=>t.date===attDay&&TX[t.type]&&inBr((S.emps.find(e=>e.id===t.emp)||{}).branch,attBr));
   return `<div class="card"><b>حركات اليوم</b>${l.map(t=>{const m=S.emps.find(e=>e.id===t.emp),pl=TX[t.type][1]>0;return `<div class="li"><span>${esc(m?m.name:'')} · ${TX[t.type][0]} <span class="mut">${esc(t.note)}</span></span><span><b class="${pl?'pos':'neg'}">${pl?'+':'−'}${fmt(t.amt)}</b>${W?` <button class="b d" style="padding:2px 8px" onclick="del('tx','${t.id}')">✕</button>`:''}</span></div>`}).join('')||'<p class="mut">لا يوجد.</p>'}</div>`;
 }
 function setAtt(emp,st){const id=emp+'_'+attDay,c=S.att.find(a=>a.id===id);if(c&&c.st===st)return del('att',id);if(st==='d')return openDlg(`<b>غياب بخصم</b><input id="da" type="number" placeholder="مبلغ الخصم" value="${c?.amt||''}"><div class="btns"><button class="b p" onclick="dAbs('${emp}','${attDay}')">حفظ</button><button class="b" onclick="closeD()">إلغاء</button></div>`);put('att',{id,emp,date:attDay,st})}
 function dAbs(emp,date){const amt=+$('da').value;if(!amt)return alert('اكتب مبلغ الخصم');put('att',{id:emp+'_'+date,emp,date,st:'d',amt});closeD()}
-function allP(){S.emps.forEach(m=>{if(!S.att.find(a=>a.id===m.id+'_'+attDay))put('att',{id:m.id+'_'+attDay,emp:m.id,date:attDay,st:'p'})})}
+function allP(){S.emps.filter(m=>inBr(m.branch,attBr)).forEach(m=>{if(!S.att.find(a=>a.id===m.id+'_'+attDay))put('att',{id:m.id+'_'+attDay,emp:m.id,date:attDay,st:'p'})})}
 
 /* حساب الكشف */
 function figures(m,from,to){
@@ -202,7 +213,8 @@ function slipDlg(id,from,to){
   <div class="li"><span>أيام الحضور</span><b>${f.pres}</b></div><div class="li"><span>أيام الغياب</span><b>${f.abs}</b></div>${f.leave?`<div class="li"><span>إجازات</span><b>${f.leave}</b></div>`:''}<div class="li"><span>غياب بخصم (${f.dn} يوم)</span><b class="neg">−${fmt(f.dAmt)}</b></div>
   ${f.list.map(t=>`<div class="li"><span>${TX[t.type][0]} <span class="mut">${t.date} ${esc(t.note)}</span></span><span><b class="${TX[t.type][1]>0?'pos':'neg'}">${TX[t.type][1]>0?'+':'−'}${fmt(t.amt)}</b>${W?` <button class="b d" style="padding:2px 8px" onclick="del('tx','${t.id}');setTimeout(()=>slipDlg('${id}','${from}','${to}'),400)">✕</button>`:''}</span></div>`).join('')}
   <div class="li"><span class="big">الصافي</span><span class="big">${fmt(f.net)} جنيه</span></div>
-  <div class="btns"><button class="b p" onclick="slipImg()">إنشاء صورة الكشف</button><button class="b" onclick="closeD()">إغلاق</button></div>`);
+  ${(()=>{const pd=S.pay.filter(p=>p.emp===id&&p.from===from&&p.to===to),ps=pd.reduce((a,p)=>a+p.amt,0);return pd.length?`<div class="li"><span>تم صرف (${pd.map(p=>p.date+(p.fromBr?' من '+esc(p.fromBr):'')).join('، ')})</span><b class="pos">${fmt(ps)}</b></div><div class="li"><span>المتبقي للموظف</span><b>${fmt(f.net-ps)}</b></div>`:''})()}
+  <div class="btns">${OWN?`<button class="b p" onclick="payDlg('${id}','${from}','${to}')">💵 صرف المرتب</button>`:''}<button class="b" onclick="slipImg()">إنشاء صورة الكشف</button><button class="b" onclick="closeD()">إغلاق</button></div>`);
 }
 function slipImg(){
   const {m,from,to,f}=SL,rows=[['المرتب الأساسي',fmt(m.salary)+' ج','']];
@@ -244,33 +256,36 @@ function openWa(){let p=(CUR.phone||'').replace(/\D/g,'');if(p.startsWith('0'))p
 
 /* المصاريف */
 function vExp(){
-  const list=S.exp.filter(e=>e.date===expDay),tot=list.reduce((s,e)=>s+e.amt,0),days=[...new Set(S.exp.map(e=>e.date))].sort().reverse().slice(0,10);
+  const noneE=S.exp.some(e=>!e.br);if(expBr==='-'&&!noneE)expBr='';
+  const fb=S.exp.filter(e=>inBr(e.br,expBr)),list=fb.filter(e=>e.date===expDay),tot=list.reduce((s,e)=>s+e.amt,0),days=[...new Set(fb.map(e=>e.date))].sort().reverse().slice(0,10);
+  const dayAll=S.exp.filter(e=>e.date===expDay),cnt={'':sumE(dayAll),'-':sumE(dayAll.filter(e=>!e.br))};BR.forEach(b=>cnt[b]=sumE(dayAll.filter(e=>e.br===b)));
   return (W?`<div class="card"><b>إضافة مصروف</b>
   <div class="row"><input id="ec" list="cl" placeholder="اختار بند أو اكتب بند تاني"><input id="ea" type="number" placeholder="المبلغ"></div>
   <datalist id="cl">${cats().map(c=>`<option value="${esc(c)}">`).join('')}</datalist>
   <div class="row"><input id="ew" placeholder="ملاحظة (اختياري)"><input id="ed" type="date" value="${expDay}"></div>
+  <select id="eb"><option value="">اختار الفرع</option>${BR.map(b=>`<option ${expBr===b?'selected':''}>${b}</option>`).join('')}</select>
   <div class="btns"><button class="b p" onclick="addExp()">إضافة</button></div></div>`:'')+
-  `<div class="card"><div class="row"><div><span class="mut">اليوم المعروض</span><input type="date" value="${expDay}" onchange="expDay=this.value;render()"></div><div style="text-align:center"><span class="mut">إجمالي اليوم</span><div class="big">${fmt(tot)} ج</div></div></div>
-  ${list.map(e=>`<div class="li"><span>${esc(e.cat)} <span class="mut">${esc(e.note)}</span></span><span><b>${fmt(e.amt)}</b>${W?` <button class="b d" style="padding:2px 8px" onclick="del('exp','${e.id}')">✕</button>`:''}</span></div>`).join('')||'<p class="mut">مفيش مصاريف في اليوم ده.</p>'}
+  `<div class="card">${chips(expBr,'expBr',cnt,noneE)}<div class="row"><div><span class="mut">اليوم المعروض</span><input type="date" value="${expDay}" onchange="expDay=this.value;render()"></div><div style="text-align:center"><span class="mut">إجمالي اليوم${expBr?' · '+(expBr==='-'?'بدون فرع':expBr):''}</span><div class="big">${fmt(tot)} ج</div></div></div>
+  ${list.map(e=>`<div class="li"><span>${esc(e.cat)} <span class="mut">${expBr?'':'· '+esc(e.br||'بدون فرع')+' '}${esc(e.note)}</span></span><span><b>${fmt(e.amt)}</b>${W?` <button class="b d" style="padding:2px 8px" onclick="del('exp','${e.id}')">✕</button>`:''}</span></div>`).join('')||'<p class="mut">مفيش مصاريف في اليوم ده.</p>'}
   ${list.length?'<div class="btns"><button class="b p" onclick="expImg()">صورة مصاريف اليوم</button></div>':''}</div>
   ${days.length?`<div class="card"><b>الأيام السابقة</b>${days.map(d=>`<div class="li"><a href="#" onclick="expDay='${d}';render();return false" style="color:var(--pr)">${d}</a><b>${fmt(S.exp.filter(e=>e.date===d).reduce((s,e)=>s+e.amt,0))} ج</b></div>`).join('')}</div>`:''}`;
 }
 function addExp(){
-  const amt=+$('ea').value,cat=$('ec').value.trim();if(!amt||!cat)return alert('اكتب البند والمبلغ');
+  const amt=+$('ea').value,cat=$('ec').value.trim(),br=$('eb').value;if(!amt||!cat)return alert('اكتب البند والمبلغ');if(!br)return alert('اختار الفرع');
   expDay=$('ed').value||today();
   if(OWN&&!cats().includes(cat))setS({cats:[...cats(),cat]});
-  put('exp',{id:uid(),cat,amt,note:$('ew').value.trim(),date:expDay});
+  put('exp',{id:uid(),cat,amt,br,note:$('ew').value.trim(),date:expDay});
 }
 function expImg(){
-  const list=S.exp.filter(e=>e.date===expDay),tot=list.reduce((s,e)=>s+e.amt,0);
-  showImg(card('مصاريف اليوم','كشف المصاريف',expDay,list.map(e=>[e.cat+(e.note?' – '+e.note:''),fmt(e.amt)+' ج','']),'إجمالي المصاريف',fmt(tot)+' ج'),S.set.waNum||'',`مصاريف ${expDay}: ${fmt(tot)} جنيه`);
+  const list=S.exp.filter(e=>e.date===expDay&&inBr(e.br,expBr)),tot=list.reduce((s,e)=>s+e.amt,0),bn=expBr?(expBr==='-'?'بدون فرع':expBr):'';
+  showImg(card('مصاريف اليوم','كشف المصاريف'+(bn?' – '+bn:''),expDay,list.map(e=>[(bn?'':(e.br||'بدون فرع')+' – ')+e.cat+(e.note?' – '+e.note:''),fmt(e.amt)+' ج','']),'إجمالي المصاريف',fmt(tot)+' ج'),S.set.waNum||'',`مصاريف ${bn?bn+' ':''}${expDay}: ${fmt(tot)} جنيه`);
 }
 
 /* التقارير */
 function repData(){
   const rows=S.emps.map(m=>({m,...figures(m,RF,RT)})),ex=S.exp.filter(e=>e.date>=RF&&e.date<=RT),bc={};
-  ex.forEach(e=>bc[e.cat]=(bc[e.cat]||0)+e.amt);
-  return {rows,bc,te:ex.reduce((s,e)=>s+e.amt,0),tn:rows.reduce((s,r)=>s+r.net,0)};
+  const bb={};ex.forEach(e=>{bc[e.cat]=(bc[e.cat]||0)+e.amt;const k=e.br||'بدون فرع';bb[k]=(bb[k]||0)+e.amt});
+  return {rows,bc,bb,te:ex.reduce((s,e)=>s+e.amt,0),tn:rows.reduce((s,r)=>s+r.net,0)};
 }
 function vRep(){
   const d=repData();
@@ -279,6 +294,7 @@ function vRep(){
   <div class="card scroll"><b>الموظفين</b><table><tr><th>الاسم</th><th>غياب</th><th>غياب بخصم</th><th>أوفر</th><th>سلف</th><th>جزاء</th><th>الصافي</th></tr>
   ${d.rows.map(r=>`<tr><td>${esc(r.m.name)}</td><td>${r.abs}</td><td>${fmt(r.dAmt)}</td><td>${fmt(r.sum('overtime')+r.sum('bonus'))}</td><td>${fmt(r.sum('advance'))}</td><td>${fmt(r.sum('penalty'))}</td><td><b>${fmt(r.net)}</b></td></tr>`).join('')}</table></div>
   <div class="card"><b>المصاريف حسب البند</b>${Object.entries(d.bc).map(([k,v])=>`<div class="li"><span>${esc(k)}</span><b>${fmt(v)}</b></div>`).join('')||'<p class="mut">لا يوجد.</p>'}</div>
+  <div class="card"><b>المصاريف حسب الفرع</b>${Object.entries(d.bb).map(([k,v])=>`<div class="li"><span>${esc(k)}</span><b>${fmt(v)}</b></div>`).join('')||'<p class="mut">لا يوجد.</p>'}</div>
   <div class="btns"><button class="b p" onclick="repImg()">صورة التقرير للواتساب</button><button class="b" onclick="csv()">تنزيل CSV</button></div>`;
 }
 async function csv(){
@@ -321,18 +337,91 @@ if(!standalone){
 }
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 
+/* الفروع */
+const BR=['الدواجن','الحدائق','حلوان'];
+let attBr='',expBr='',empBr='';
+const inBr=(v,b)=>!b||(b==='-'?!v:v===b);
+const sumE=a=>fmt(a.reduce((s,e)=>s+e.amt,0));
+function chips(cur,setter,counts,none){
+  const it=[['','الكل'],...BR.map(b=>[b,b])];if(none)it.push(['-','بدون فرع']);
+  return `<div class="btns" style="margin:8px 0">${it.map(([k,n])=>`<button class="b st ${cur===k?'on':''}" onclick="${setter}='${k}';render()">${n}${counts&&counts[k]!=null?' ('+counts[k]+')':''}</button>`).join('')}</div>`;
+}
+function dashBr(D,day){
+  const names=[...BR];if(S.emps.some(m=>!m.branch)||S.exp.some(e=>e.date===day&&!e.br))names.push('');
+  const row=b=>{const ids=S.emps.filter(m=>(m.branch||'')===b).map(m=>m.id),ex=S.exp.filter(e=>e.date===day&&(e.br||'')===b).reduce((s,e)=>s+e.amt,0);
+    return `<tr><td>${b||'بدون فرع'}</td><td>${D.P.filter(a=>ids.includes(a.emp)).length}</td><td>${D.A.filter(a=>ids.includes(a.emp)).length}</td><td><b>${fmt(ex)}</b></td></tr>`};
+  return `<div class="card scroll"><b>حسب الفرع</b><table><tr><th>الفرع</th><th>حاضر</th><th>غائب</th><th>المصاريف</th></tr>${names.map(row).join('')}</table></div>`;
+}
+/* الدخل وخزنة الفروع */
+let CF=today().slice(0,8)+'01',CT=today(),cashBr='';
+const inR=(d,f,t)=>d>=f&&d<=t;
+const sm=(a,k)=>a.reduce((s,x)=>s+(+x[k]||0),0);
+function brFig(b,f,t){
+  const inc=sm(S.inc.filter(i=>i.br===b&&inR(i.date,f,t)),'amt'),ex=sm(S.exp.filter(e=>e.br===b&&inR(e.date,f,t)),'amt'),
+  adv=sm(S.tx.filter(x=>x.type==='advance'&&x.fromBr===b&&inR(x.date,f,t)),'amt'),pay=sm(S.pay.filter(p=>p.fromBr===b&&inR(p.date,f,t)),'amt');
+  return {inc,ex,adv,pay,rem:inc-ex-adv-pay};
+}
+const cl=n=>n<0?'neg':'pos';
+function vInc(){
+  if(S.incErr)return `<div class="card"><b>تعذر تحميل الدخل</b><p class="mut">${esc(S.incErr)}</p><p class="mut">لازم تضيف قاعدتين جداد في Firestore Rules عشان الدخل (inc) والمرتبات المصروفة (pay)، وبعدها حدّث الصفحة.</p></div>`;
+  const F=CF,T=CT,rows=BR.map(b=>({b,...brFig(b,F,T)}));
+  const exU=sm(S.exp.filter(e=>!e.br&&inR(e.date,F,T)),'amt');
+  const tot=rows.reduce((a,r)=>({inc:a.inc+r.inc,ex:a.ex+r.ex,adv:a.adv+r.adv,pay:a.pay+r.pay}),{inc:0,ex:exU,adv:0,pay:0});tot.rem=tot.inc-tot.ex-tot.adv-tot.pay;
+  const free=sm(S.tx.filter(x=>x.type==='advance'&&!x.fromBr&&inR(x.date,F,T)),'amt')+sm(S.pay.filter(p=>!p.fromBr&&inR(p.date,F,T)),'amt');
+  const cur=cashBr?rows.find(r=>r.b===cashBr):{b:'كل المحل',...tot};
+  const line=(l,v,c)=>`<div class="li"><span>${l}</span><b class="${c||''}">${fmt(v)}</b></div>`;
+  const chipsH=`<div class="btns" style="margin:8px 0">${[['','الكل'],...BR.map(b=>[b,b])].map(([k,n])=>`<button class="b st ${cashBr===k?'on':''}" onclick="cashBr='${k}';render()">${n}</button>`).join('')}</div>`;
+  // ledger
+  const nm=id=>(S.emps.find(e=>e.id===id)||{}).name||'';
+  const ok=b=>!cashBr||b===cashBr;
+  let led=[];
+  S.inc.forEach(i=>{if(ok(i.br)&&inR(i.date,F,T))led.push({d:i.date,t:'دخل',w:i.br,n:i.note,a:i.amt,c:'inc',id:i.id})});
+  S.exp.forEach(e=>{if((cashBr?e.br===cashBr:true)&&inR(e.date,F,T))led.push({d:e.date,t:'مصروف',w:e.br||'بدون فرع',n:e.cat+(e.note?' – '+e.note:''),a:-e.amt})});
+  S.tx.forEach(x=>{if(x.type==='advance'&&x.fromBr&&ok(x.fromBr)&&inR(x.date,F,T))led.push({d:x.date,t:'سلفة',w:x.fromBr,n:nm(x.emp)+(x.note?' – '+x.note:''),a:-x.amt})});
+  S.pay.forEach(p=>{if(p.fromBr&&ok(p.fromBr)&&inR(p.date,F,T))led.push({d:p.date,t:'مرتب',w:p.fromBr,n:nm(p.emp)+(p.note?' – '+p.note:''),a:-p.amt,c:'pay',id:p.id})});
+  led.sort((a,b)=>a.d<b.d?1:a.d>b.d?-1:0);const more=led.length>80;led=led.slice(0,80);
+  return `<div class="card"><div class="row"><div><span class="mut">من</span><input type="date" value="${F}" onchange="CF=this.value;render()"></div><div><span class="mut">إلى</span><input type="date" value="${T}" onchange="CT=this.value;render()"></div></div>
+  <div class="btns"><button class="b" onclick="CF='2000-01-01';render()">من البداية</button><button class="b" onclick="CF=today().slice(0,8)+'01';CT=today();render()">الشهر الحالي</button></div>${chipsH}</div>
+  <div class="card"><b>${esc(cur.b)}</b>
+  ${line('الدخل',cur.inc,'pos')}${line('المصاريف',-cur.ex,'neg')}${line('السلف',-cur.adv,'neg')}${line('المرتبات المصروفة',-cur.pay,'neg')}
+  <div class="li"><span class="big">المتبقي</span><span class="big2 ${cl(cur.rem)}">${fmt(cur.rem)} ج</span></div>
+  ${!cashBr&&exU?`<p class="mut">يشمل مصاريف قديمة بدون فرع: ${fmt(exU)}</p>`:''}${!cashBr&&free?`<p class="mut">سلف ومرتبات اتصرفت من غير ما تتخصم من أي خزنة: ${fmt(free)} (غير محسوبة)</p>`:''}</div>
+  ${cashBr?'':`<div class="card scroll"><b>حسب الفرع</b><table><tr><th>الفرع</th><th>دخل</th><th>مصاريف</th><th>سلف</th><th>مرتبات</th><th>المتبقي</th></tr>${rows.map(r=>`<tr><td>${r.b}</td><td>${fmt(r.inc)}</td><td>${fmt(r.ex)}</td><td>${fmt(r.adv)}</td><td>${fmt(r.pay)}</td><td class="${cl(r.rem)}"><b>${fmt(r.rem)}</b></td></tr>`).join('')}<tr><td><b>الكل</b></td><td>${fmt(tot.inc)}</td><td>${fmt(tot.ex)}</td><td>${fmt(tot.adv)}</td><td>${fmt(tot.pay)}</td><td class="${cl(tot.rem)}"><b>${fmt(tot.rem)}</b></td></tr></table></div>`}
+  <div class="card"><b>تسجيل دخل فرع</b>
+  <select id="ib"><option value="">اختار الفرع</option>${BR.map(b=>`<option ${cashBr===b?'selected':''}>${b}</option>`).join('')}</select>
+  <div class="row"><input id="ia" type="number" placeholder="المبلغ"><input id="idt" type="date" value="${today()}"></div>
+  <input id="inn" placeholder="ملاحظة (اختياري)"><div class="btns"><button class="b p" onclick="addInc()">تسجيل الدخل</button></div></div>
+  <div class="card"><b>حركة الخزنة</b>${led.map(x=>`<div class="li"><span>${x.t} · ${esc(x.w)} <span class="mut">${x.d} ${esc(x.n||'')}</span></span><span><b class="${x.a<0?'neg':'pos'}">${x.a<0?'−':'+'}${fmt(Math.abs(x.a))}</b>${x.c?` <button class="b d" style="padding:2px 8px" onclick="if(confirm('حذف الحركة دي؟'))del('${x.c}','${x.id}')">✕</button>`:''}</span></div>`).join('')||'<p class="mut">لا توجد حركات في الفترة دي.</p>'}${more?'<p class="mut">معروض آخر 80 حركة. ضيّق الفترة لو عايز غيرها.</p>':''}</div>`;
+}
+function addInc(){
+  const br=$('ib').value,amt=+$('ia').value;if(!br)return alert('اختار الفرع');if(!amt)return alert('اكتب المبلغ');
+  put('inc',{id:uid(),br,amt,date:$('idt').value||today(),note:$('inn').value.trim()});
+}
+function payDlg(id,from,to){
+  const m=S.emps.find(x=>x.id===id),f=figures(m,from,to);
+  openDlg(`<b>صرف مرتب — ${esc(m.name)}</b><p class="mut">عن الفترة ${from} إلى ${to} · الصافي ${fmt(f.net)}</p>
+  <input id="pa" type="number" value="${Math.max(0,Math.round(f.net*100)/100)}" placeholder="المبلغ المصروف"><input id="pd" type="date" value="${today()}">
+  <span class="mut">يتخصم من خزنة فرع</span><select id="pf">${BR.map(b=>`<option ${m.branch===b?'selected':''}>${b}</option>`).join('')}<option value="" ${BR.includes(m.branch)?'':'selected'}>بدون خصم من أي فرع</option></select>
+  <input id="pn" placeholder="ملاحظة (اختياري)">
+  <div class="btns"><button class="b p" onclick="savePay('${id}','${from}','${to}')">تأكيد الصرف</button><button class="b" onclick="slipDlg('${id}','${from}','${to}')">رجوع</button></div>`);
+}
+function savePay(emp,from,to){
+  const amt=+$('pa').value;if(!amt)return alert('اكتب المبلغ');
+  put('pay',{id:uid(),emp,amt,date:$('pd').value||today(),fromBr:$('pf').value,from,to,note:$('pn').value.trim()});closeD();
+}
 /* شرح التطبيق */
 let tourShown=0,ti=0;
 const STEPS=[
 ['👋','أهلاً بيك','التطبيق ده بيدير موظفينك ومرتباتهم: الحضور والغياب، السلف والخصومات، المصاريف اليومية، وكشف القبض. هنعدي على كل جزء في دقيقة.'],
 ['🏠','الرئيسية','بتشوف ملخص أي يوم: كام حاضر وغايب وفي إجازة، ومين لسه ما اتسجلش، ومصاريف اليوم، وجدول آخر 7 أيام. غيّر اليوم من خانة التاريخ.'],
 ['📤','صورة الملخص','زر «صورة ملخص اليوم للواتساب» بيعمل صورة جاهزة تبعتها لصاحب الشغل أو للجروب.'],
-['👥','إضافة موظف','من تبويب «الموظفين» اكتب الاسم والكود ورقم الواتساب والمرتب، واختار الموظف بيتحاسب أسبوعي ولا كل 15 يوم ولا شهري. (للمالك بس)'],
+['👥','إضافة موظف','من تبويب «الموظفين» اكتب الاسم والكود ورقم الواتساب والمرتب، واختار الفرع (الدواجن أو الحدائق أو حلوان)، واختار الموظف بيتحاسب أسبوعي ولا كل 15 يوم ولا شهري. (للمالك بس)'],
 ['💸','سلفة / أوفر تايم / جزاء / مكافأة','من كارت الموظف (أو من زر «➕ حركة مالية» في الحضور) اختار النوع واكتب المبلغ والتاريخ وملاحظة لو حبيت. كلها بتدخل تلقائي في حساب الصافي.'],
-['✅','الحضور','اختار اليوم، واضغط الحالة جنب كل موظف: حاضر، غائب، غياب بخصم، أو إجازة. زر «الكل حاضر» بيسجل الجميع مرة واحدة، والضغط على نفس الحالة تاني بيلغيها.'],
+['✅','الحضور','اختار اليوم، واضغط اسم الفرع من الأزرار اللي فوق عشان تشوف موظفينه بس، وبعدين اضغط الحالة جنب كل موظف: حاضر، غائب، غياب بخصم، أو إجازة. زر «الكل حاضر» بيسجل الجميع مرة واحدة، والضغط على نفس الحالة تاني بيلغيها.'],
 ['✂️','غياب بخصم','لو الموظف غاب وعايز تخصم عليه اختار «غياب بخصم» واكتب مبلغ الخصم. الغياب العادي والإجازة من غير خصم.'],
 ['🧾','كشف القبض','من كارت الموظف اضغط «كشف القبض»: بيحسب المرتب والحضور والخصومات والسلف ويطلّع الصافي. غيّر الفترة من التاريخين، واعمل صورة تبعتها للموظف.'],
-['🧮','المصاريف','سجّل مصاريف اليوم (أكل، مياه، كهرباء…) باختيار البند أو كتابة بند جديد، وشوف إجمالي اليوم والأيام اللي فاتت.'],
+['🧮','المصاريف','سجّل مصاريف اليوم (أكل، مياه، كهرباء…) باختيار البند أو كتابة بند جديد، واختار الفرع، وأزرار الفروع فوق بتوريك مصاريف كل فرع وإجماليه.'],
+['💰','الدخل وخزنة الفروع','من تبويب «الدخل» سجّل دخل كل فرع. التطبيق بيطرح منه مصاريف الفرع والسلف والمرتبات المصروفة، ويوريك المتبقي لكل فرع وللمحل كله. السلفة بتختار تتخصم من خزنة أنهي فرع، والمرتب بتصرفه من زر «💵 صرف المرتب» جوه كشف القبض.'],
 ['📊','التقارير','اختار فترة من تاريخين، وشوف صافي المرتبات والمصاريف وجدول كل موظف. تقدر تبعتها صورة للواتساب أو تنزّلها ملف CSV يفتح في Excel.'],
 ['⚙️','الإعدادات والمستخدمين','غيّر اسم الشركة ورقم الواتساب. وتحت «المستخدمين» تحدد صلاحية كل حد سجّل: ادمن (حضور ومصاريف وحركات مالية بس، من غير ما يشوف المرتبات) أو مالك (كل الصلاحيات ويقدر يقبل غيره).'],
 ['📲','تثبيت التطبيق','لو شايف زر «تثبيت التطبيق» فوق، اضغطه عشان التطبيق يبقى على شاشة موبايلك زي أي تطبيق.'],
@@ -340,10 +429,10 @@ const STEPS=[
 ];
 const STEPS_ADM=[
 ['👋','أهلاً بيك','هنا هتسجل حضور الموظفين والحركات المالية والمصاريف اليومية. الشرح ده بياخد دقيقة.'],
-['✅','الحضور','اختار اليوم واضغط الحالة جنب كل موظف: حاضر، غائب، غياب بخصم، أو إجازة. زر «الكل حاضر» بيسجل الجميع مرة واحدة، والضغط على نفس الحالة تاني بيلغيها.'],
+['✅','الحضور','اختار اليوم، واضغط اسم الفرع من الأزرار اللي فوق عشان تشوف موظفينه بس، وبعدين اضغط الحالة جنب كل موظف: حاضر، غائب، غياب بخصم، أو إجازة. زر «الكل حاضر» بيسجل الجميع مرة واحدة، والضغط على نفس الحالة تاني بيلغيها.'],
 ['✂️','غياب بخصم','لو الموظف غاب وعايز تخصم عليه اختار «غياب بخصم» واكتب مبلغ الخصم. الغياب العادي والإجازة من غير خصم.'],
-['💸','سلفة / أوفر تايم / جزاء / مكافأة','جنب كل موظف اضغط «➕ حركة مالية» واختار النوع واكتب المبلغ. هتلاقي حركات اليوم تحت، وتقدر تمسح أي حركة غلط بزر ✕.'],
-['🧮','المصاريف','سجّل مصاريف اليوم (أكل، مياه، كهرباء…) باختيار البند أو كتابة بند، وشوف إجمالي اليوم والأيام اللي فاتت.'],
+['💸','سلفة / أوفر تايم / جزاء / مكافأة','جنب كل موظف اضغط «➕ حركة مالية» واختار النوع واكتب المبلغ (والسلفة اختار تتخصم من خزنة أنهي فرع). هتلاقي حركات اليوم تحت، وتقدر تمسح أي حركة غلط بزر ✕.'],
+['🧮','المصاريف','سجّل مصاريف اليوم (أكل، مياه، كهرباء…) باختيار البند أو كتابة بند، واختار الفرع، وأزرار الفروع فوق بتوريك مصاريف كل فرع وإجماليه.'],
 ['📲','التثبيت والخروج','اضغط «تثبيت التطبيق» لو ظهر فوق عشان يبقى على شاشة موبايلك، وزر «🚪 خروج» بيسجّل خروجك.'],
 ['🎉','خلصنا','تقدر ترجع للشرح في أي وقت من زر «❓ شرح» اللي فوق. بالتوفيق!']
 ];
