@@ -55,7 +55,7 @@ dialog img{width:100%;border-radius:10px;border:1px solid var(--bd)}
 let db=null,user=null,me=null,W=false,OWN=false,ADM=false,ready=0,tab='dash',dashDay=today(),edit=null,expDay=today(),attDay=today(),RF=addDays(today(),-29),RT=today();
 let S={emps:[],tx:[],att:[],exp:[],inc:[],pay:[],staff:[],set:{},incErr:''};
 const $=id=>document.getElementById(id);
-function today(){return new Date().toISOString().slice(0,10)}
+function today(){const t=new Date();return new Date(t.getTime()-t.getTimezoneOffset()*60000).toISOString().slice(0,10)}
 function addDays(d,n){const x=new Date(d);x.setDate(x.getDate()+n);return x.toISOString().slice(0,10)}
 const fmt=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:2});
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -206,21 +206,22 @@ function figures(m,from,to){
 let SL={};
 function slipDlg(id,from,to){
   const m=S.emps.find(x=>x.id===id);to=to||today();from=from||addDays(to,-(PER[m.per][1]-1));
-  const f=figures(m,from,to);SL={m,from,to,f};
+  const f=figures(m,from,to),pd=paidFor(id,from,to),ps=pd.reduce((a,p)=>a+(+p.amt||0),0);SL={m,from,to,f,pd,ps};
   openDlg(`<b>كشف قبض — ${esc(m.name)}</b>
   <div class="row"><input type="date" value="${from}" onchange="slipDlg('${id}',this.value,'${to}')"><input type="date" value="${to}" onchange="slipDlg('${id}','${from}',this.value)"></div>
   <div class="li"><span>المرتب الأساسي</span><b>${fmt(m.salary)}</b></div>
   <div class="li"><span>أيام الحضور</span><b>${f.pres}</b></div><div class="li"><span>أيام الغياب</span><b>${f.abs}</b></div>${f.leave?`<div class="li"><span>إجازات</span><b>${f.leave}</b></div>`:''}<div class="li"><span>غياب بخصم (${f.dn} يوم)</span><b class="neg">−${fmt(f.dAmt)}</b></div>
   ${f.list.map(t=>`<div class="li"><span>${TX[t.type][0]} <span class="mut">${t.date} ${esc(t.note)}</span></span><span><b class="${TX[t.type][1]>0?'pos':'neg'}">${TX[t.type][1]>0?'+':'−'}${fmt(t.amt)}</b>${W?` <button class="b d" style="padding:2px 8px" onclick="del('tx','${t.id}');setTimeout(()=>slipDlg('${id}','${from}','${to}'),400)">✕</button>`:''}</span></div>`).join('')}
   <div class="li"><span class="big">الصافي</span><span class="big">${fmt(f.net)} جنيه</span></div>
-  ${(()=>{const pd=S.pay.filter(p=>p.emp===id&&p.from===from&&p.to===to),ps=pd.reduce((a,p)=>a+p.amt,0);return pd.length?`<div class="li"><span>تم صرف (${pd.map(p=>p.date+(p.fromBr?' من '+esc(p.fromBr):'')).join('، ')})</span><b class="pos">${fmt(ps)}</b></div><div class="li"><span>المتبقي للموظف</span><b>${fmt(f.net-ps)}</b></div>`:''})()}
+  ${pd.length?pd.map(p=>`<div class="li"><span>تم صرف <span class="mut">${p.date}${p.fromBr?' من '+esc(p.fromBr):''}${p.note?' · '+esc(p.note):''}</span></span><span><b class="neg">−${fmt(p.amt)}</b>${OWN?` <button class="b d" style="padding:2px 8px" onclick="if(confirm('حذف الصرف ده؟')){del('pay','${p.id}');setTimeout(()=>slipDlg('${id}','${from}','${to}'),400)}">✕</button>`:''}</span></div>`).join('')+`<div class="li"><span class="big">المتبقي للموظف</span><span class="big2 ${cl(f.net-ps)}">${fmt(f.net-ps)} جنيه</span></div>`:''}
   <div class="btns">${OWN?`<button class="b p" onclick="payDlg('${id}','${from}','${to}')">💵 صرف المرتب</button>`:''}<button class="b" onclick="slipImg()">إنشاء صورة الكشف</button><button class="b" onclick="closeD()">إغلاق</button></div>`);
 }
 function slipImg(){
-  const {m,from,to,f}=SL,rows=[['المرتب الأساسي',fmt(m.salary)+' ج','']];
+  const {m,from,to,f,ps}=SL,rem=f.net-ps,rows=[['المرتب الأساسي',fmt(m.salary)+' ج','']];
   rows.push(['أيام الحضور',f.pres+' يوم',''],['أيام الغياب',f.abs+' يوم','']);if(f.leave)rows.push(['إجازات',f.leave+' يوم','']);rows.push(['غياب بخصم ('+f.dn+' يوم)','−'+fmt(f.dAmt)+' ج',f.dAmt?'#c0392b':'']);
   [['overtime','أوفر تايم','+'],['bonus','مكافآت','+'],['advance','سلف','−'],['penalty','جزاءات وخصومات','−']].forEach(([k,n,s])=>{const v=f.sum(k);rows.push([n,s+fmt(v)+' ج',s==='+'?'#1a9a6b':'#c0392b'])});
-  showImg(card('كشف القبض',m.name+' ('+m.code+')','من '+from+' إلى '+to,rows,'الصافي المستحق',fmt(f.net)+' ج'),m.phone,`كشف قبض ${m.name}: الصافي ${fmt(f.net)} جنيه`);
+  if(ps)rows.push(['الصافي',fmt(f.net)+' ج',''],['تم صرفه','−'+fmt(ps)+' ج','#c0392b']);
+  showImg(card('كشف القبض',m.name+' ('+m.code+')','من '+from+' إلى '+to,rows,ps?'المتبقي المستحق':'الصافي المستحق',fmt(rem)+' ج'),m.phone,ps?`كشف قبض ${m.name}: الصافي ${fmt(f.net)}، تم صرف ${fmt(ps)}، المتبقي ${fmt(rem)} جنيه`:`كشف قبض ${m.name}: الصافي ${fmt(f.net)} جنيه`);
 }
 function card(title,who,sub,rows,totL,totV){
   const W2=640,H=330+rows.length*52+90,c=document.createElement('canvas');c.width=W2*2;c.height=H*2;
@@ -237,10 +238,15 @@ function card(title,who,sub,rows,totL,totV){
   x.fillStyle='#7a7088';x.font='15px Tahoma,Arial';x.textAlign='center';x.fillText('صدر بتاريخ '+today(),W2/2,H-14);return c;
 }
 let CUR=null;
+const waNorm=p=>{p=String(p||'').replace(/\D/g,'');if(p.startsWith('00'))p=p.slice(2);else if(p.startsWith('0'))p='20'+p.slice(1);return p};
 function showImg(c,phone,text){
-  CUR={c,phone,text};
-  openDlg(`<img src="${c.toDataURL('image/png')}" alt=""><p class="mut">دوس «مشاركة» واختار واتساب، أو احفظ الصورة وافتح واتساب العميل.</p>
-  <div class="btns"><button class="b p" onclick="shareImg()">مشاركة الصورة</button><button class="b" onclick="saveImg()">حفظ الصورة</button>${phone?`<button class="b" onclick="openWa()">فتح واتساب ${esc(phone)}</button>`:''}<button class="b" onclick="closeD()">إغلاق</button></div>`);
+  CUR={c,phone,text};const mg=S.set.waNum||'',rec=[];
+  if(phone)rec.push([phone,phone===mg?'المدير':'الموظف']);
+  if(mg&&mg!==phone)rec.push([mg,'المدير']);
+  openDlg(`<img src="${c.toDataURL('image/png')}" alt=""><p class="mut">«مشاركة الصورة» بتفتح قايمة التطبيقات وتختار واتساب وأي شخص أو جروب. أو افتح واتساب لرقم معين، والصورة بتتحفظ تلقائي عشان تضيفها في المحادثة.</p>
+  <div class="btns"><button class="b p" onclick="shareImg()">مشاركة الصورة</button><button class="b" onclick="saveImg()">حفظ الصورة</button>${rec.map(([n,l])=>`<button class="b" onclick="openWa('${esc(n)}')">واتساب ${l} ${esc(n)}</button>`).join('')}</div>
+  <div class="row" style="margin-top:8px"><input id="wn" type="tel" placeholder="رقم واتساب تاني (اختياري)"><button class="b" style="flex:0 0 auto" onclick="openWa($('wn').value)">فتح واتساب</button></div>
+  <div class="btns"><button class="b" onclick="closeD()">إغلاق</button></div>`);
 }
 const blob=()=>new Promise(r=>CUR.c.toBlob(r,'image/png'));
 async function shareImg(){
@@ -252,7 +258,7 @@ async function saveImg(){
   const b=await blob();
   const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='slip-'+today()+'.png';a.click();
 }
-function openWa(){let p=(CUR.phone||'').replace(/\D/g,'');if(p.startsWith('0'))p='20'+p.slice(1);saveImg();window.open('https://wa.me/'+p+'?text='+encodeURIComponent(CUR.text),'_blank')}
+function openWa(n){const p=waNorm(n);if(!p)return alert('اكتب رقم واتساب');saveImg();window.open('https://wa.me/'+p+'?text='+encodeURIComponent(CUR.text),'_blank')}
 
 /* المصاريف */
 function vExp(){
@@ -287,19 +293,29 @@ function repData(){
   const bb={};ex.forEach(e=>{bc[e.cat]=(bc[e.cat]||0)+e.amt;const k=e.br||'بدون فرع';bb[k]=(bb[k]||0)+e.amt});
   return {rows,bc,bb,te:ex.reduce((s,e)=>s+e.amt,0),tn:rows.reduce((s,r)=>s+r.net,0)};
 }
+const rowPaid=m=>sm(paidFor(m.id,RF,RT),'amt');
 function vRep(){
-  const d=repData();
+  const d=repData(),C=cashData(RF,RT),ok=!S.incErr;
+  const cell=(l,v,c)=>`<div><span class="mut">${l}</span><div class="big ${c||''}">${v}</div></div>`;
+  const sb='<button class="b" style="padding:2px 8px" onclick="cashImg(\'';
+  const brCard=ok?`<div class="card scroll"><b>حسابات الفروع: دخل ومصروف وصافي الربح</b><table><tr><th>الفرع</th><th>دخل</th><th>مصاريف</th><th>سلف</th><th>مرتبات مصروفة</th><th>صافي الربح</th><th></th></tr>${C.rows.map(r=>`<tr><td>${r.b}</td><td>${fmt(r.inc)}</td><td>${fmt(r.ex)}</td><td>${fmt(r.adv)}</td><td>${fmt(r.pay)}</td><td class="${cl(r.rem)}"><b>${fmt(r.rem)}</b></td><td>${sb}${r.b}',RF,RT)">📤</button></td></tr>`).join('')}<tr><td><b>الكل</b></td><td>${fmt(C.tot.inc)}</td><td>${fmt(C.tot.ex)}</td><td>${fmt(C.tot.adv)}</td><td>${fmt(C.tot.pay)}</td><td class="${cl(C.tot.rem)}"><b>${fmt(C.tot.rem)}</b></td><td>${sb}',RF,RT)">📤</button></td></tr></table>
+  <p class="mut">صافي الربح = الدخل − المصاريف − السلف − المرتبات المصروفة.</p>${C.exU?`<p class="mut">إجمالي «الكل» يشمل مصاريف بدون فرع: ${fmt(C.exU)}</p>`:''}${C.free?`<p class="mut">سلف ومرتبات اتصرفت من غير خزنة (غير محسوبة): ${fmt(C.free)}</p>`:''}</div>`
+  :`<div class="card"><b>حسابات الفروع</b><p class="mut">تعذر تحميل الدخل: ${esc(S.incErr)}</p></div>`;
   return `<div class="card"><div class="row"><input type="date" value="${RF}" onchange="RF=this.value;render()"><input type="date" value="${RT}" onchange="RT=this.value;render()"></div>
-  <div class="row" style="text-align:center;margin-top:8px"><div><span class="mut">صافي المرتبات</span><div class="big">${fmt(d.tn)}</div></div><div><span class="mut">المصاريف</span><div class="big">${fmt(d.te)}</div></div></div></div>
-  <div class="card scroll"><b>الموظفين</b><table><tr><th>الاسم</th><th>غياب</th><th>غياب بخصم</th><th>أوفر</th><th>سلف</th><th>جزاء</th><th>الصافي</th></tr>
-  ${d.rows.map(r=>`<tr><td>${esc(r.m.name)}</td><td>${r.abs}</td><td>${fmt(r.dAmt)}</td><td>${fmt(r.sum('overtime')+r.sum('bonus'))}</td><td>${fmt(r.sum('advance'))}</td><td>${fmt(r.sum('penalty'))}</td><td><b>${fmt(r.net)}</b></td></tr>`).join('')}</table></div>
+  <div class="row" style="text-align:center;margin-top:8px">${cell('صافي المرتبات',fmt(d.tn))}${cell('المرتبات المصروفة',fmt(C.tot.pay))}</div>
+  <div class="row" style="text-align:center;margin-top:8px">${cell('المصاريف',fmt(d.te))}${ok?cell('صافي الربح',fmt(C.tot.rem),cl(C.tot.rem)):''}</div></div>
+  ${brCard}
+  <div class="card scroll"><b>الموظفين</b><table><tr><th>الاسم</th><th>غياب</th><th>غياب بخصم</th><th>أوفر</th><th>سلف</th><th>جزاء</th><th>الصافي</th><th>مصروف</th><th>المتبقي</th></tr>
+  ${d.rows.map(r=>{const ps=rowPaid(r.m);return `<tr><td>${esc(r.m.name)}</td><td>${r.abs}</td><td>${fmt(r.dAmt)}</td><td>${fmt(r.sum('overtime')+r.sum('bonus'))}</td><td>${fmt(r.sum('advance'))}</td><td>${fmt(r.sum('penalty'))}</td><td><b>${fmt(r.net)}</b></td><td>${fmt(ps)}</td><td><b>${fmt(r.net-ps)}</b></td></tr>`}).join('')}</table></div>
   <div class="card"><b>المصاريف حسب البند</b>${Object.entries(d.bc).map(([k,v])=>`<div class="li"><span>${esc(k)}</span><b>${fmt(v)}</b></div>`).join('')||'<p class="mut">لا يوجد.</p>'}</div>
   <div class="card"><b>المصاريف حسب الفرع</b>${Object.entries(d.bb).map(([k,v])=>`<div class="li"><span>${esc(k)}</span><b>${fmt(v)}</b></div>`).join('')||'<p class="mut">لا يوجد.</p>'}</div>
-  <div class="btns"><button class="b p" onclick="repImg()">صورة التقرير للواتساب</button><button class="b" onclick="csv()">تنزيل CSV</button></div>`;
+  <div class="btns"><button class="b p" onclick="repImg()">صورة التقرير للواتساب</button><button class="b p" onclick="cashImg('',RF,RT)">📤 صورة حساب كل المحل</button><button class="b" onclick="csv()">تنزيل CSV</button></div>`;
 }
 async function csv(){
-  const d=repData(),q=v=>'"'+String(v).replace(/"/g,'""')+'"';
-  let t='\ufeffالاسم,الكود,أيام الغياب,أوفر تايم ومكافآت,سلف,جزاءات,الصافي\n'+d.rows.map(r=>[r.m.name,r.m.code,r.abs,r.sum('overtime')+r.sum('bonus'),r.sum('advance'),r.sum('penalty'),r.net].map(q).join(',')).join('\n')+'\n\nالبند,المبلغ\n'+Object.entries(d.bc).map(([k,v])=>[k,v].map(q).join(',')).join('\n');
+  const d=repData(),C=cashData(RF,RT),q=v=>'"'+String(v).replace(/"/g,'""')+'"';
+  let t='\ufeffالاسم,الكود,أيام الغياب,أوفر تايم ومكافآت,سلف,جزاءات,الصافي,المصروف,المتبقي\n'+d.rows.map(r=>{const ps=rowPaid(r.m);return [r.m.name,r.m.code,r.abs,r.sum('overtime')+r.sum('bonus'),r.sum('advance'),r.sum('penalty'),r.net,ps,r.net-ps].map(q).join(',')}).join('\n')
+  +'\n\nالفرع,الدخل,المصاريف,السلف,المرتبات المصروفة,صافي الربح\n'+[...C.rows,{b:'الكل',...C.tot}].map(r=>[r.b,r.inc,r.ex,r.adv,r.pay,r.rem].map(q).join(',')).join('\n')
+  +'\n\nالبند,المبلغ\n'+Object.entries(d.bc).map(([k,v])=>[k,v].map(q).join(',')).join('\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/csv'}));a.download=`report-${RF}_${RT}.csv`;a.click();
 }
 
@@ -364,10 +380,7 @@ function brFig(b,f,t){
 const cl=n=>n<0?'neg':'pos';
 function vInc(){
   if(S.incErr)return `<div class="card"><b>تعذر تحميل الدخل</b><p class="mut">${esc(S.incErr)}</p><p class="mut">لازم تضيف قاعدتين جداد في Firestore Rules عشان الدخل (inc) والمرتبات المصروفة (pay)، وبعدها حدّث الصفحة.</p></div>`;
-  const F=CF,T=CT,rows=BR.map(b=>({b,...brFig(b,F,T)}));
-  const exU=sm(S.exp.filter(e=>!e.br&&inR(e.date,F,T)),'amt');
-  const tot=rows.reduce((a,r)=>({inc:a.inc+r.inc,ex:a.ex+r.ex,adv:a.adv+r.adv,pay:a.pay+r.pay}),{inc:0,ex:exU,adv:0,pay:0});tot.rem=tot.inc-tot.ex-tot.adv-tot.pay;
-  const free=sm(S.tx.filter(x=>x.type==='advance'&&!x.fromBr&&inR(x.date,F,T)),'amt')+sm(S.pay.filter(p=>!p.fromBr&&inR(p.date,F,T)),'amt');
+  const F=CF,T=CT,D=cashData(F,T),rows=D.rows,exU=D.exU,tot=D.tot,free=D.free;
   const cur=cashBr?rows.find(r=>r.b===cashBr):{b:'كل المحل',...tot};
   const line=(l,v,c)=>`<div class="li"><span>${l}</span><b class="${c||''}">${fmt(v)}</b></div>`;
   const chipsH=`<div class="btns" style="margin:8px 0">${[['','الكل'],...BR.map(b=>[b,b])].map(([k,n])=>`<button class="b st ${cashBr===k?'on':''}" onclick="cashBr='${k}';render()">${n}</button>`).join('')}</div>`;
@@ -380,50 +393,90 @@ function vInc(){
   S.tx.forEach(x=>{if(x.type==='advance'&&x.fromBr&&ok(x.fromBr)&&inR(x.date,F,T))led.push({d:x.date,t:'سلفة',w:x.fromBr,n:nm(x.emp)+(x.note?' – '+x.note:''),a:-x.amt})});
   S.pay.forEach(p=>{if(p.fromBr&&ok(p.fromBr)&&inR(p.date,F,T))led.push({d:p.date,t:'مرتب',w:p.fromBr,n:nm(p.emp)+(p.note?' – '+p.note:''),a:-p.amt,c:'pay',id:p.id})});
   led.sort((a,b)=>a.d<b.d?1:a.d>b.d?-1:0);const more=led.length>80;led=led.slice(0,80);
+  const sb='<button class="b" style="padding:2px 8px" onclick="cashImg(\'';
   return `<div class="card"><div class="row"><div><span class="mut">من</span><input type="date" value="${F}" onchange="CF=this.value;render()"></div><div><span class="mut">إلى</span><input type="date" value="${T}" onchange="CT=this.value;render()"></div></div>
   <div class="btns"><button class="b" onclick="CF='2000-01-01';render()">من البداية</button><button class="b" onclick="CF=today().slice(0,8)+'01';CT=today();render()">الشهر الحالي</button></div>${chipsH}</div>
   <div class="card"><b>${esc(cur.b)}</b>
   ${line('الدخل',cur.inc,'pos')}${line('المصاريف',-cur.ex,'neg')}${line('السلف',-cur.adv,'neg')}${line('المرتبات المصروفة',-cur.pay,'neg')}
   <div class="li"><span class="big">المتبقي</span><span class="big2 ${cl(cur.rem)}">${fmt(cur.rem)} ج</span></div>
-  ${!cashBr&&exU?`<p class="mut">يشمل مصاريف قديمة بدون فرع: ${fmt(exU)}</p>`:''}${!cashBr&&free?`<p class="mut">سلف ومرتبات اتصرفت من غير ما تتخصم من أي خزنة: ${fmt(free)} (غير محسوبة)</p>`:''}</div>
-  ${cashBr?'':`<div class="card scroll"><b>حسب الفرع</b><table><tr><th>الفرع</th><th>دخل</th><th>مصاريف</th><th>سلف</th><th>مرتبات</th><th>المتبقي</th></tr>${rows.map(r=>`<tr><td>${r.b}</td><td>${fmt(r.inc)}</td><td>${fmt(r.ex)}</td><td>${fmt(r.adv)}</td><td>${fmt(r.pay)}</td><td class="${cl(r.rem)}"><b>${fmt(r.rem)}</b></td></tr>`).join('')}<tr><td><b>الكل</b></td><td>${fmt(tot.inc)}</td><td>${fmt(tot.ex)}</td><td>${fmt(tot.adv)}</td><td>${fmt(tot.pay)}</td><td class="${cl(tot.rem)}"><b>${fmt(tot.rem)}</b></td></tr></table></div>`}
+  ${!cashBr&&exU?`<p class="mut">يشمل مصاريف قديمة بدون فرع: ${fmt(exU)}</p>`:''}${!cashBr&&free?`<p class="mut">سلف ومرتبات اتصرفت من غير ما تتخصم من أي خزنة: ${fmt(free)} (غير محسوبة)</p>`:''}
+  <div class="btns"><button class="b p" onclick="cashImg(cashBr,CF,CT)">📤 صورة حساب ${cashBr?esc(cashBr):'كل المحل'}</button></div></div>
+  ${cashBr?'':`<div class="card scroll"><b>حسب الفرع</b><table><tr><th>الفرع</th><th>دخل</th><th>مصاريف</th><th>سلف</th><th>مرتبات</th><th>المتبقي</th><th></th></tr>${rows.map(r=>`<tr><td>${r.b}</td><td>${fmt(r.inc)}</td><td>${fmt(r.ex)}</td><td>${fmt(r.adv)}</td><td>${fmt(r.pay)}</td><td class="${cl(r.rem)}"><b>${fmt(r.rem)}</b></td><td>${sb}${r.b}',CF,CT)">📤</button></td></tr>`).join('')}<tr><td><b>الكل</b></td><td>${fmt(tot.inc)}</td><td>${fmt(tot.ex)}</td><td>${fmt(tot.adv)}</td><td>${fmt(tot.pay)}</td><td class="${cl(tot.rem)}"><b>${fmt(tot.rem)}</b></td><td>${sb}',CF,CT)">📤</button></td></tr></table></div>`}
   <div class="card"><b>تسجيل دخل فرع</b>
   <select id="ib"><option value="">اختار الفرع</option>${BR.map(b=>`<option ${cashBr===b?'selected':''}>${b}</option>`).join('')}</select>
   <div class="row"><input id="ia" type="number" placeholder="المبلغ"><input id="idt" type="date" value="${today()}"></div>
   <input id="inn" placeholder="ملاحظة (اختياري)"><div class="btns"><button class="b p" onclick="addInc()">تسجيل الدخل</button></div></div>
-  <div class="card"><b>حركة الخزنة</b>${led.map(x=>`<div class="li"><span>${x.t} · ${esc(x.w)} <span class="mut">${x.d} ${esc(x.n||'')}</span></span><span><b class="${x.a<0?'neg':'pos'}">${x.a<0?'−':'+'}${fmt(Math.abs(x.a))}</b>${x.c?` <button class="b d" style="padding:2px 8px" onclick="if(confirm('حذف الحركة دي؟'))del('${x.c}','${x.id}')">✕</button>`:''}</span></div>`).join('')||'<p class="mut">لا توجد حركات في الفترة دي.</p>'}${more?'<p class="mut">معروض آخر 80 حركة. ضيّق الفترة لو عايز غيرها.</p>':''}</div>`;
+  <div class="card"><b>حركة الخزنة</b>${led.map(x=>`<div class="li"><span>${x.t} · ${esc(x.w)} <span class="mut">${x.d} ${esc(x.n||'')}</span></span><span><b class="${x.a<0?'neg':'pos'}">${x.a<0?'−':'+'}${fmt(Math.abs(x.a))}</b>${x.c==='inc'?` <button class="b" style="padding:2px 8px" onclick="incDlg('${x.id}')">✎</button>`:''}${x.c?` <button class="b d" style="padding:2px 8px" onclick="if(confirm('حذف الحركة دي؟'))del('${x.c}','${x.id}')">✕</button>`:''}</span></div>`).join('')||'<p class="mut">لا توجد حركات في الفترة دي.</p>'}${more?'<p class="mut">معروض آخر 80 حركة. ضيّق الفترة لو عايز غيرها.</p>':''}</div>`;
 }
 function addInc(){
   const br=$('ib').value,amt=+$('ia').value;if(!br)return alert('اختار الفرع');if(!amt)return alert('اكتب المبلغ');
   put('inc',{id:uid(),br,amt,date:$('idt').value||today(),note:$('inn').value.trim()});
 }
+/* المرتبات المصروفة لموظف في فترة (أي صرف فترته تتقاطع مع الفترة المطلوبة) */
+const paidFor=(id,from,to)=>S.pay.filter(p=>p.emp===id&&(p.from||p.date)<=to&&(p.to||p.date)>=from);
+function cashData(F,T){
+  const rows=BR.map(b=>({b,...brFig(b,F,T)})),exU=sm(S.exp.filter(e=>!e.br&&inR(e.date,F,T)),'amt');
+  const tot=rows.reduce((a,r)=>({inc:a.inc+r.inc,ex:a.ex+r.ex,adv:a.adv+r.adv,pay:a.pay+r.pay}),{inc:0,ex:exU,adv:0,pay:0});tot.rem=tot.inc-tot.ex-tot.adv-tot.pay;
+  const free=sm(S.tx.filter(x=>x.type==='advance'&&!x.fromBr&&inR(x.date,F,T)),'amt')+sm(S.pay.filter(p=>!p.fromBr&&inR(p.date,F,T)),'amt');
+  return {rows,exU,tot,free};
+}
+function cashImg(b,F,T){
+  const D=cashData(F,T),r=b?D.rows.find(x=>x.b===b):{b:'كل المحل',...D.tot};if(!r)return;
+  const rows=[['الدخل','+'+fmt(r.inc)+' ج','#1a9a6b'],['المصاريف','−'+fmt(r.ex)+' ج','#c0392b'],['السلف','−'+fmt(r.adv)+' ج','#c0392b'],['المرتبات المصروفة','−'+fmt(r.pay)+' ج','#c0392b']];
+  if(!b){
+    if(D.exU)rows.push(['منها مصاريف بدون فرع',fmt(D.exU)+' ج','']);
+    D.rows.forEach(x=>rows.push(['صافي '+x.b,fmt(x.rem)+' ج',x.rem<0?'#c0392b':'#1a9a6b']));
+    if(D.free)rows.push(['سلف ومرتبات بدون خزنة (غير محسوبة)',fmt(D.free)+' ج','']);
+  }
+  showImg(card('حساب الخزنة',r.b,'من '+F+' إلى '+T,rows,'صافي الربح',fmt(r.rem)+' ج'),S.set.waNum||'',`حساب ${r.b} من ${F} إلى ${T}: دخل ${fmt(r.inc)}، مصاريف ${fmt(r.ex)}، سلف ${fmt(r.adv)}، مرتبات مصروفة ${fmt(r.pay)}، صافي الربح ${fmt(r.rem)} جنيه`);
+}
+function incDlg(id){
+  const i=S.inc.find(x=>x.id===id);if(!i)return;
+  openDlg(`<b>تعديل دخل</b>
+  <span class="mut">الفرع</span><select id="xb">${BR.map(b=>`<option ${i.br===b?'selected':''}>${b}</option>`).join('')}</select>
+  <span class="mut">المبلغ الحالي (تقدر تغيّره)</span><input id="xa" type="number" value="${i.amt}" oninput="incSum()">
+  <span class="mut">➕ زيادة على المبلغ، مثلاً 300 (اختياري، واكتب سالب لو عايز تنقص)</span><input id="xe" type="number" placeholder="0" oninput="incSum()">
+  <p class="mut">الإجمالي بعد الحفظ: <b id="xs">${fmt(i.amt)}</b> جنيه</p>
+  <input id="xd" type="date" value="${i.date}"><input id="xn" placeholder="ملاحظة (اختياري)" value="${esc(i.note)}">
+  <div class="btns"><button class="b p" onclick="saveInc('${id}')">حفظ التعديل</button><button class="b" onclick="closeD()">إلغاء</button></div>`);
+}
+function incSum(){$('xs').textContent=fmt((+$('xa').value||0)+(+$('xe').value||0))}
+function saveInc(id){
+  const i=S.inc.find(x=>x.id===id);if(!i)return;const amt=Math.round(((+$('xa').value||0)+(+$('xe').value||0))*100)/100;
+  if(!(amt>0))return alert('المبلغ لازم يكون أكبر من صفر');
+  put('inc',{...i,br:$('xb').value,amt,date:$('xd').value||i.date,note:$('xn').value.trim()});closeD();
+}
 function payDlg(id,from,to){
-  const m=S.emps.find(x=>x.id===id),f=figures(m,from,to);
-  openDlg(`<b>صرف مرتب — ${esc(m.name)}</b><p class="mut">عن الفترة ${from} إلى ${to} · الصافي ${fmt(f.net)}</p>
-  <input id="pa" type="number" value="${Math.max(0,Math.round(f.net*100)/100)}" placeholder="المبلغ المصروف"><input id="pd" type="date" value="${today()}">
+  const m=S.emps.find(x=>x.id===id),f=figures(m,from,to),ps=paidFor(id,from,to).reduce((a,p)=>a+(+p.amt||0),0),rem=f.net-ps;
+  openDlg(`<b>صرف مرتب — ${esc(m.name)}</b><p class="mut">عن الفترة ${from} إلى ${to} · الصافي ${fmt(f.net)}${ps?` · اتصرف قبل كده ${fmt(ps)} · المتبقي ${fmt(rem)}`:''}</p>
+  <input id="pa" type="number" value="${Math.max(0,Math.round(rem*100)/100)}" placeholder="المبلغ المصروف"><input id="pd" type="date" value="${today()}">
   <span class="mut">يتخصم من خزنة فرع</span><select id="pf">${BR.map(b=>`<option ${m.branch===b?'selected':''}>${b}</option>`).join('')}<option value="" ${BR.includes(m.branch)?'':'selected'}>بدون خصم من أي فرع</option></select>
   <input id="pn" placeholder="ملاحظة (اختياري)">
   <div class="btns"><button class="b p" onclick="savePay('${id}','${from}','${to}')">تأكيد الصرف</button><button class="b" onclick="slipDlg('${id}','${from}','${to}')">رجوع</button></div>`);
 }
 function savePay(emp,from,to){
   const amt=+$('pa').value;if(!amt)return alert('اكتب المبلغ');
-  put('pay',{id:uid(),emp,amt,date:$('pd').value||today(),fromBr:$('pf').value,from,to,note:$('pn').value.trim()});closeD();
+  put('pay',{id:uid(),emp,amt,date:$('pd').value||today(),fromBr:$('pf').value,from,to,note:$('pn').value.trim()});setTimeout(()=>slipDlg(emp,from,to),400);
 }
 /* شرح التطبيق */
 let tourShown=0,ti=0;
 const STEPS=[
-['👋','أهلاً بيك','التطبيق ده بيدير موظفينك ومرتباتهم: الحضور والغياب، السلف والخصومات، المصاريف اليومية، وكشف القبض. هنعدي على كل جزء في دقيقة.'],
+['👋','أهلاً بيك','التطبيق ده بيدير موظفينك ومرتباتهم وخزنة فروعك: الحضور والغياب، السلف والخصومات، المصاريف اليومية، الدخل، كشف القبض، والتقارير. هنعدي على كل بند في دقيقتين.'],
 ['🏠','الرئيسية','بتشوف ملخص أي يوم: كام حاضر وغايب وفي إجازة، ومين لسه ما اتسجلش، ومصاريف اليوم، وجدول آخر 7 أيام. غيّر اليوم من خانة التاريخ.'],
 ['📤','صورة الملخص','زر «صورة ملخص اليوم للواتساب» بيعمل صورة جاهزة تبعتها لصاحب الشغل أو للجروب.'],
 ['👥','إضافة موظف','من تبويب «الموظفين» اكتب الاسم والكود ورقم الواتساب والمرتب، واختار الفرع (الدواجن أو الحدائق أو حلوان)، واختار الموظف بيتحاسب أسبوعي ولا كل 15 يوم ولا شهري. (للمالك بس)'],
-['💸','سلفة / أوفر تايم / جزاء / مكافأة','من كارت الموظف (أو من زر «➕ حركة مالية» في الحضور) اختار النوع واكتب المبلغ والتاريخ وملاحظة لو حبيت. كلها بتدخل تلقائي في حساب الصافي.'],
+['💸','سلفة / أوفر تايم / جزاء / مكافأة','سلفة: فلوس بياخدها الموظف مقدماً، بتتخصم من صافيه وبتتخصم من خزنة الفرع اللي تختاره. أوفر تايم: بيتضاف على الصافي. مكافأة: مبلغ إضافي بيتضاف. جزاء / خصم: بيتخصم من الصافي. من كارت الموظف (أو زر «➕ حركة مالية» في الحضور) اختار النوع واكتب المبلغ والتاريخ وملاحظة لو حبيت.'],
 ['✅','الحضور','اختار اليوم، واضغط اسم الفرع من الأزرار اللي فوق عشان تشوف موظفينه بس، وبعدين اضغط الحالة جنب كل موظف: حاضر، غائب، غياب بخصم، أو إجازة. زر «الكل حاضر» بيسجل الجميع مرة واحدة، والضغط على نفس الحالة تاني بيلغيها.'],
 ['✂️','غياب بخصم','لو الموظف غاب وعايز تخصم عليه اختار «غياب بخصم» واكتب مبلغ الخصم. الغياب العادي والإجازة من غير خصم.'],
-['🧾','كشف القبض','من كارت الموظف اضغط «كشف القبض»: بيحسب المرتب والحضور والخصومات والسلف ويطلّع الصافي. غيّر الفترة من التاريخين، واعمل صورة تبعتها للموظف.'],
-['🧮','المصاريف','سجّل مصاريف اليوم (أكل، مياه، كهرباء…) باختيار البند أو كتابة بند جديد، واختار الفرع، وأزرار الفروع فوق بتوريك مصاريف كل فرع وإجماليه.'],
-['💰','الدخل وخزنة الفروع','من تبويب «الدخل» سجّل دخل كل فرع. التطبيق بيطرح منه مصاريف الفرع والسلف والمرتبات المصروفة، ويوريك المتبقي لكل فرع وللمحل كله. السلفة بتختار تتخصم من خزنة أنهي فرع، والمرتب بتصرفه من زر «💵 صرف المرتب» جوه كشف القبض.'],
-['📊','التقارير','اختار فترة من تاريخين، وشوف صافي المرتبات والمصاريف وجدول كل موظف. تقدر تبعتها صورة للواتساب أو تنزّلها ملف CSV يفتح في Excel.'],
-['⚙️','الإعدادات والمستخدمين','غيّر اسم الشركة ورقم الواتساب. وتحت «المستخدمين» تحدد صلاحية كل حد سجّل: ادمن (حضور ومصاريف وحركات مالية بس، من غير ما يشوف المرتبات) أو مالك (كل الصلاحيات ويقدر يقبل غيره).'],
+['🧠','إزاي الصافي بيتحسب','الصافي = المرتب الأساسي + الأوفر تايم + المكافآت − السلف − الجزاءات − مبالغ «غياب بخصم». وبعد كده بيتطرح منه أي مرتب اتصرف للموظف في نفس الفترة، والباقي هو «المتبقي للموظف».'],
+['🧾','كشف القبض','من كارت الموظف اضغط «كشف القبض»: بيحسب المرتب والحضور والخصومات ويطلّع الصافي. غيّر الفترة من التاريخين. لو اتصرف جزء من المرتب قبل كده بيظهر تحت الصافي سطر لكل صرف، ويطلع «المتبقي للموظف». تقدر تعمل صورة الكشف وتبعتها للموظف.'],
+['💵','صرف المرتب (كله أو جزء)','من كشف القبض اضغط «💵 صرف المرتب». المبلغ بيتكتب تلقائي بالمتبقي وتقدر تغيّره وتصرف جزء بس. اختار الفرع اللي المبلغ يتخصم من خزنته. أي كشف تفتحه بعد كده لنفس الفترة هيطرح المصروف ويوريك المتبقي. لو غلطت امسح الصرف بزر ✕ جنب السطر.'],
+['🧮','المصاريف','سجّل مصاريف اليوم (أكل، مياه، كهرباء…) باختيار البند أو كتابة بند جديد، واختار الفرع، وأزرار الفروع فوق بتوريك مصاريف كل فرع وإجماليه. وفيه زر لصورة مصاريف اليوم.'],
+['💰','الدخل وخزنة الفروع','من تبويب «الدخل» سجّل دخل كل فرع. المتبقي = الدخل − المصاريف − السلف − المرتبات المصروفة، بيظهر لكل فرع وللمحل كله. حركة الخزنة تحت بتورّي كل حاجة دخلت وخرجت بالتاريخ. غيّر الفترة من «من / إلى» أو «الشهر الحالي».'],
+['✏️','تعديل الدخل','جنب كل دخل مسجّل زر ✎: غيّر المبلغ أو الفرع أو التاريخ، أو اكتب في «زيادة على المبلغ» رقم زي 300 عشان يتضاف على اللي مسجّل من غير ما تمسح وتكتب من الأول. زر ✕ بيمسح الحركة.'],
+['📷','مشاركة الصور على واتساب','في «الدخل» زر «📤 صورة حساب…» بيعمل صورة للفرع المختار أو لكل المحل، وفي الجدول تحت كل فرع زر 📤 لحسابه لوحده. بعد ما الصورة تظهر: «مشاركة الصورة» بتفتح التطبيقات وتختار أي شخص، أو افتح واتساب للموظف أو المدير، أو اكتب أي رقم. نفس الفكرة في الملخص والمصاريف والتقارير وكشف القبض.'],
+['📊','التقارير','اختار فترة من تاريخين وشوف: صافي المرتبات، المرتبات المصروفة، المصاريف، وصافي الربح. جدول «حسابات الفروع» بيوريك لكل فرع الدخل والمصاريف والسلف والمرتبات المصروفة وصافي الربح، وجدول الموظفين فيه المصروف والمتبقي لكل واحد. تبعت صورة أو تنزّل CSV يفتح في Excel.'],
+['⚙️','الإعدادات والمستخدمين','غيّر اسم الشركة ورقم واتساب المدير. وتحت «المستخدمين» تحدد صلاحية كل حد سجّل: ادمن (حضور ومصاريف وحركات مالية بس، من غير ما يشوف المرتبات) أو مالك (كل الصلاحيات ويقدر يقبل غيره).'],
 ['📲','تثبيت التطبيق','لو شايف زر «تثبيت التطبيق» فوق، اضغطه عشان التطبيق يبقى على شاشة موبايلك زي أي تطبيق.'],
 ['🎉','خلصنا','تقدر ترجع للشرح في أي وقت من زر «❓ شرح» اللي فوق. بالتوفيق!']
 ];
